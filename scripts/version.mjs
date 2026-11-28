@@ -212,6 +212,56 @@ export function stampBarrelVersion(text, version) {
 }
 
 /**
+ * The generated examples are committed, and their `app/aid.manifest.json` records the
+ * release that produced them as provenance: once in `generatedBy.generatorVersion` and
+ * once per recorded file. `scripts/e2e-example.mjs` and the `guarded-reply` job assert
+ * that regenerating an example at the checked-out release reproduces the committed bytes
+ * exactly, so a manifest still naming the previous release makes the tree disagree with
+ * itself the moment anything is stamped.
+ *
+ * Rewriting the recorded version is sound rather than a shortcut because the emitter is
+ * release-invariant: the banner, the business seeds and the capability report carry no
+ * version at all, so the `generatorVersion` fields are the only bytes a regeneration at
+ * the new release would change. Those two jobs then verify the claim on every pull
+ * request by regenerating and diffing, which is what makes it a guarantee and not a hope.
+ *
+ * The rewrite is textual and byte-preserving: re-serializing would reorder keys and
+ * reflow indentation, turning a one-line provenance bump into an unreadable diff. Only
+ * versions equal to the one in `generatedBy` move, because that is the field recording
+ * the release that wrote the tree; the business seeds record a fixed placeholder instead
+ * of a release, and rewriting those would make the next regeneration disagree with them.
+ *
+ * @param {string} text
+ * @param {string} version
+ * @returns {{ text: string, changed: boolean }}
+ */
+export function stampManifestProvenance(text, version) {
+  const previous = /"generatedBy"\s*:\s*\{[^}]*?"generatorVersion"\s*:\s*"([^"]*)"/.exec(text);
+  if (previous === null || previous[1] === version) return { text, changed: false };
+  const prior = previous[1];
+  let changed = false;
+  const stamped = text.replace(
+    /(generatorVersion"\s*:\s*")([^"]*)(")/g,
+    (whole, prefix, declared, suffix) => {
+      if (declared !== prior) return whole;
+      changed = true;
+      return `${prefix}${version}${suffix}`;
+    },
+  );
+  return { text: stamped, changed };
+}
+
+/** @param {string} path @returns {import('node:fs').Dirent[]} */
+function readDirentsIfPresent(path) {
+  try {
+    return readdirSync(path, { withFileTypes: true });
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
+    return [];
+  }
+}
+
+/**
  * Read a file, treating only "it is not there" as absence. Probing with `existsSync`
  * first would be a check-then-use race; one syscall plus the error code answers the
  * same question atomically, which is also what CodeQL's `js/file-system-race` wants.
@@ -239,7 +289,8 @@ function readDirIfPresent(path) {
 }
 
 /**
- * Write `version` into every manifest `release.config.json` lists. Idempotent by
+ * Write `version` into every manifest `release.config.json` lists, and into the release
+ * provenance recorded by the committed examples. Idempotent by
  * construction rather than by re-serializing: a manifest that already declares the
  * version is not written at all, so a second run leaves every byte identical.
  *
@@ -294,6 +345,21 @@ export function stamp({ config, root, version }) {
         `release.config.json lists "${entry.name}" with unknown registry "${entry.registry}"`,
       );
     }
+  }
+
+  for (const entry of readDirentsIfPresent(join(root, 'examples'))) {
+    if (!entry.isDirectory()) continue;
+    const path = `examples/${entry.name}/app/aid.manifest.json`;
+    const absolute = join(root, 'examples', entry.name, 'app', 'aid.manifest.json');
+    const source = readFileIfPresent(absolute);
+    if (source === null) continue;
+    const stamped = stampManifestProvenance(source, version);
+    if (!stamped.changed) {
+      unchanged.push(path);
+      continue;
+    }
+    writeFileSync(absolute, stamped.text);
+    written.push(path);
   }
 
   return { version, written, unchanged };

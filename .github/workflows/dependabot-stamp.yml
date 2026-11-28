@@ -5,9 +5,11 @@
 #
 # Stamping is the whole job, and it is self-contained. Generated output carries no release
 # version - file banners name the generator, not the release, and the capability report
-# records a name - so the release version lives only in `aid.manifest.json` as provenance
-# and in the declared manifests stamped here. A bump therefore updates those manifests and
-# nothing regenerated, and this job never has to run `aid gen`.
+# records a name - so the release version lives only in the declared manifests stamped
+# here and as recorded provenance: `generatedBy.generatorVersion` in each project's
+# `app/aid.manifest.json`, including the committed examples, which are stamped too so that
+# regenerating one at the new release still reproduces it byte for byte. A bump therefore
+# rewrites provenance and nothing regenerated, and this job never has to run `aid gen`.
 #
 # `pull_request_target` is required: a Dependabot-triggered `pull_request` run gets a
 # read-only token, so it could compute the stamp but never push it. Running with a write
@@ -126,9 +128,10 @@ jobs:
             exit 0
           fi
 
-          # `stamp` only rewrites declared versions. Anything else in the index means the
-          # policy or the script produced a change this job does not understand.
-          unexpected=$(git -C pr diff --cached --name-only | grep -vE '^(packages/(generators/)?[^/]+/package\.json|runtimes/typescript/package\.json|runtimes/python/pyproject\.toml|runtimes/python/src/aid_runtime/__init__\.py)$' || true)
+          # `stamp` only rewrites declared versions and recorded provenance. Anything else
+          # in the index means the policy or the script produced a change this job does not
+          # understand.
+          unexpected=$(git -C pr diff --cached --name-only | grep -vE '^(packages/(generators/)?[^/]+/package\.json|runtimes/typescript/package\.json|runtimes/python/pyproject\.toml|runtimes/python/src/aid_runtime/__init__\.py|examples/[^/]+/app/aid\.manifest\.json)$' || true)
           if [ -n "$unexpected" ]; then
             echo "::error::stamp touched unexpected paths:"; echo "$unexpected"; exit 1
           fi
