@@ -710,7 +710,9 @@ describe('the stamp subcommand', () => {
       expect(result.status).toBe(0);
       const manifest = JSON.parse(readFileSync(path, 'utf8'));
       expect(manifest.generatedBy.generatorVersion).toBe('0.1.39');
-      expect(manifest.files.map((file) => file.generatorVersion)).toEqual(['0.1.0', '0.1.39']);
+      /** @type {{ generatorVersion: string }[]} */
+      const files = manifest.files;
+      expect(files.map((file) => file.generatorVersion)).toEqual(['0.1.0', '0.1.39']);
       expect(result.stdout).toContain('3 written, 0 unchanged');
     });
   });
