@@ -265,8 +265,33 @@ git add -A && git commit -s -m "Release 0.1.69"
 ```
 
 `stamp` writes the version into every manifest `release.config.json` lists, plus any module-level
-`__version__` a PyPI package exposes — the runtime's own tests pin that literal to `[project].version`.
-`verify` reports every manifest that disagrees and exits non-zero if any does.
+`__version__` a PyPI package exposes — the runtime's own tests pin that literal to `[project].version` —
+and refreshes the release provenance recorded by every committed example under `examples/`. `verify`
+reports every configured manifest that disagrees and exits non-zero if any does.
+
+`stamp` changes nothing else, because **generated output is release-invariant**. The banner on a generated
+file names the generator, not the release, and the capability report records that name, so the release
+version survives in generated output only inside `aid.manifest.json`, where it is provenance: `generatedBy`
+is what `aid doctor` compares against the installed CLI, and it is not content that `aid gen --check`
+compares (it hashes file contents, and the manifest is excluded from that set). A release therefore moves
+source, the configured manifests, and the `generatorVersion` lines of the committed examples' manifests —
+three files, one line per recorded file — and nothing under `docs/`.
+
+The examples move because they are committed with their manifests and two jobs assert that regenerating one
+at the checked-out release reproduces it **byte for byte** (`e2e`'s no-op claim, and `guarded-reply`'s
+`git diff --exit-code`). A manifest still naming the previous release would break both. Rewriting the
+recorded version is sound rather than a shortcut precisely because of the invariance above: the
+`generatorVersion` fields are the only bytes a regeneration at the new release would change, so the two
+jobs verify the rewrite on every pull request. Only versions equal to the one in `generatedBy` move; the
+business seeds record a fixed placeholder instead of a release, and rewriting those would make the next
+regeneration disagree with them in the other direction.
+
+Do not regenerate the examples in a release commit. A regeneration rewrites every hash in the tree, so it
+turns a provenance bump into a large unexplained diff; `stamp` edits the three manifests in place instead.
+
+One consequence is intentional: after a stamp, a committed example's manifest names the release that
+generated it while the installed CLI is newer, so `aid doctor` reports `cliVersionMismatch`. That is the
+warning working as designed. It says the tree came from an older release, not that the tree is wrong.
 
 All five commands the script supports are usable locally; none of them needs network access:
 
@@ -275,7 +300,7 @@ All five commands the script supports are usable locally; none of them needs net
 | `latest` | The highest release tag in the tags file, or empty when there is none |
 | `declared` | The tag the manifests in this checkout declare, in tag form, refusing a tree whose manifests disagree |
 | `decide` | The release decision for a change set: `release`, `tag`, `version`, and `reason` |
-| `stamp` | Write a version into every configured manifest |
+| `stamp` | Write a version into every configured manifest, plus the recorded provenance in `examples/` |
 | `verify` | Check that every configured manifest already declares a version |
 
 Bumping `.github/`-only, `docs/`-only, or root-markdown-only changes is pointless — they do not release.
@@ -296,8 +321,12 @@ The job runs as `pull_request_target` because a `pull_request` run from Dependab
 could not push. That means it holds a write token while a stranger-authored branch is checked out, so it
 never executes that branch: only the **base** commit's `scripts/version.mjs` runs, the PR checkout is read and
 written as data, `release.config.json` must be byte-identical to the base one, and the stamp is rejected if it
-touches a path other than a version-declaring manifest. It exits without pushing when the base policy says the
+touches a path other than a version-declaring manifest or a committed example's `aid.manifest.json`. It exits without pushing when the base policy says the
 change set releases nothing.
+
+Because generated output carries no release version, the stamped manifests are the whole of that commit — the
+configured ones plus the examples' recorded provenance. A Dependabot PR stays the size of its dependency
+bump, which is the point: a patch release of the generator must not show up as a rewrite of every example.
 
 ## Reporting bugs
 

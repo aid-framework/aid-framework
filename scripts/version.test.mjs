@@ -502,6 +502,48 @@ describe('the stamp subcommand', () => {
   }
 
   /**
+   * A committed example, shaped like the real ones: the release is recorded once in
+   * `generatedBy` and once per generated file, while the business seeds carry a fixed
+   * placeholder rather than a release.
+   *
+   * @param {string} dir
+   * @param {string} [release]
+   * @returns {string} the manifest path
+   */
+  function addExample(dir, release = '0.1.200') {
+    const path = join(dir, 'examples/demo/app/aid.manifest.json');
+    mkdirSync(join(dir, 'examples/demo/app'), { recursive: true });
+    writeFileSync(
+      path,
+      `${JSON.stringify(
+        {
+          files: [
+            {
+              generator: 'g',
+              generatorVersion: '0.1.0',
+              owner: 'business',
+              path: 'app/business/tools/__init__.py',
+              sha256: 'a',
+            },
+            {
+              generator: 'g',
+              generatorVersion: release,
+              owner: 'generated',
+              path: 'app/generated/main.py',
+              sha256: 'b',
+            },
+          ],
+          generatedBy: { generator: 'g', generatorVersion: release, irVersion: '0.5.0' },
+          manifestVersion: 1,
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    return path;
+  }
+
+  /**
    * One manifest of each registry shape, because the two are stamped differently: a
    * `package.json` through its parsed form, a `pyproject.toml` line by line.
    *
@@ -656,6 +698,52 @@ describe('the stamp subcommand', () => {
       const text = readFileSync(path, 'utf8');
       expect(text).toContain('version = "0.1.39"');
       expect(text).toContain('version = "9.9.9"');
+    });
+  });
+
+  it('stamps the release provenance a committed example records', () => {
+    withFixture({}, (dir) => {
+      const path = addExample(dir);
+
+      const result = runStamp(dir, ['--version', '0.1.39']);
+
+      expect(result.status).toBe(0);
+      const manifest = JSON.parse(readFileSync(path, 'utf8'));
+      expect(manifest.generatedBy.generatorVersion).toBe('0.1.39');
+      /** @type {{ generatorVersion: string }[]} */
+      const files = manifest.files;
+      expect(files.map((file) => file.generatorVersion)).toEqual(['0.1.0', '0.1.39']);
+      expect(result.stdout).toContain('3 written, 0 unchanged');
+    });
+  });
+
+  it('leaves an example already recording the release byte-identical', () => {
+    withFixture({}, (dir) => {
+      const path = addExample(dir, '0.1.39');
+      expect(runStamp(dir, ['--version', '0.1.39']).status).toBe(0);
+      const before = readFileSync(path, 'utf8');
+
+      const second = runStamp(dir, ['--version', '0.1.39']);
+
+      expect(second.status).toBe(0);
+      expect(readFileSync(path, 'utf8')).toBe(before);
+      expect(second.stdout).toContain('0 written, 3 unchanged');
+    });
+  });
+
+  it('ignores an example that has no generated tree', () => {
+    withFixture({}, (dir) => {
+      mkdirSync(join(dir, 'examples/scenarios/only-a-spec'), { recursive: true });
+      writeFileSync(
+        join(dir, 'examples/scenarios/only-a-spec/app.spec.yaml'),
+        'specVersion: "0.5"\n',
+      );
+      writeFileSync(join(dir, 'examples/README.md'), '# Examples\n');
+
+      const result = runStamp(dir, ['--version', '0.1.39']);
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('2 written, 0 unchanged');
     });
   });
 });
