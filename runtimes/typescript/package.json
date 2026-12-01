@@ -1,6 +1,6 @@
 {
   "name": "@aid-framework/runtime",
-  "version": "0.1.202",
+  "version": "0.1.203",
   "description": "AID runtime for TypeScript: pinned-model gateway, prompt registry, tool dispatch, pipelines, structured output, eval gates and retrieval.",
   "license": "Apache-2.0",
   "repository": {
@@ -39,13 +39,13 @@
     "zod": "^4.3.6"
   },
   "peerDependencies": {
-    "@langchain/core": "1.5.0",
+    "@langchain/core": "1.5.1",
     "@langchain/langgraph": "1.7.5",
     "@langchain/langgraph-checkpoint": "1.2.3",
     "@langchain/langgraph-sdk": "1.17.0",
     "deepagents": "1.17.0",
-    "langchain": "1.6.7",
-    "langsmith": "0.13.1"
+    "langchain": "1.6.8",
+    "langsmith": "0.14.0"
   },
   "peerDependenciesMeta": {
     "@langchain/core": {
@@ -71,12 +71,12 @@
     }
   },
   "devDependencies": {
-    "@langchain/core": "1.5.0",
+    "@langchain/core": "1.5.1",
     "@langchain/langgraph": "1.7.5",
     "@langchain/langgraph-checkpoint": "1.2.3",
     "@langchain/langgraph-sdk": "1.17.0",
     "deepagents": "1.17.0",
-    "langchain": "1.6.7",
-    "langsmith": "0.13.1"
+    "langchain": "1.6.8",
+    "langsmith": "0.14.0"
   }
 }

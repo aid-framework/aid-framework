@@ -321,26 +321,26 @@ importers:
         version: 4.6.7
     devDependencies:
       '@langchain/core':
-        specifier: 1.5.0
-        version: 1.5.0(@opentelemetry/api@1.10.0)
+        specifier: 1.5.1
+        version: 1.5.1(@opentelemetry/api@1.10.0)
       '@langchain/langgraph':
         specifier: 1.7.5
-        version: 1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))(zod@4.6.7)
+        version: 1.7.5(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))(zod@4.6.7)
       '@langchain/langgraph-checkpoint':
         specifier: 1.2.3
-        version: 1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))
+        version: 1.2.3(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))
       '@langchain/langgraph-sdk':
         specifier: 1.17.0
-        version: 1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))
+        version: 1.17.0(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))
       deepagents:
         specifier: 1.17.0
-        version: 1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)))(@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)))(@langchain/langgraph@1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))(zod@4.6.7))(langchain@1.6.7(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))(@opentelemetry/api@1.10.0))(langsmith@0.13.1(@opentelemetry/api@1.10.0))
+        version: 1.17.0(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.1(@opentelemetry/api@1.10.0)))(@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.1(@opentelemetry/api@1.10.0)))(@langchain/langgraph@1.7.5(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))(zod@4.6.7))(langchain@1.6.8(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))(@opentelemetry/api@1.10.0))(langsmith@0.14.0(@opentelemetry/api@1.10.0))
       langchain:
-        specifier: 1.6.7
-        version: 1.6.7(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))(@opentelemetry/api@1.10.0)
+        specifier: 1.6.8
+        version: 1.6.8(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))(@opentelemetry/api@1.10.0)
       langsmith:
-        specifier: 0.13.1
-        version: 0.13.1(@opentelemetry/api@1.10.0)
+        specifier: 0.14.0
+        version: 0.14.0(@opentelemetry/api@1.10.0)
 
   site:
     devDependencies:
@@ -729,8 +729,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@langchain/core@1.5.0':
-    resolution: {integrity: sha512-MhkmHmiBr5iNNJNt2OV6JE91953fIVwI4/krM8De4sKjBZTs/aXxAk3iRJ9i7fuUzd4qFHTcUf6e7Fmtp4B9ug==}
+  '@langchain/core@1.5.1':
+    resolution: {integrity: sha512-vPtTZGYxzpJBDJ4BHkPJZpC4+ceAFl+Fs1YCXy2VQiUsPRvNEJmXIE/sJLza5MroKRltPLMfJ/qIsSPHqUBr1w==}
     engines: {node: '>=20'}
 
   '@langchain/langgraph-checkpoint@1.2.3':
@@ -1630,14 +1630,14 @@ packages:
     resolution: {integrity: sha512-jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA==}
     hasBin: true
 
-  langchain@1.6.7:
-    resolution: {integrity: sha512-dahToKwQzAFXvXuwOcZYRW+Zp1fm88syblfIdeUhnu0O+kZ0v/8DoPkU7pG+rnLIcbfbPTO3shgzUZdVKBlSNA==}
+  langchain@1.6.8:
+    resolution: {integrity: sha512-sLyuJ69OI39O+8Mtw0PZbc6nN70oJKq1GuM513lJiloa2I/tFU2HDjMh870nA2Qu13Zy7kfVYjswxEFoBSwycA==}
     engines: {node: '>=20'}
     peerDependencies:
-      '@langchain/core': ^1.4.2
+      '@langchain/core': ^1.5.1
 
-  langsmith@0.13.1:
-    resolution: {integrity: sha512-9MIiVbmyFI0f1VVNp5eYVrsQGVKa/w+Rc1LvX/q5ooH73SdppTaK010pWXGxK6cxbzxX+3AaCzSPJ+QsxZGckA==}
+  langsmith@0.14.0:
+    resolution: {integrity: sha512-GpOpjx2rfsfKD6A4nnWfG9kxYbLlx9//catR1eCUwW/nMQxj4Mq2OQL7NJO9MQ5ZcGnvgsnUZdxBZLd2JJC1qA==}
     peerDependencies:
       '@opentelemetry/api': '*'
       '@opentelemetry/exporter-trace-otlp-proto': '*'
@@ -2626,12 +2626,12 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@langchain/core@1.5.0(@opentelemetry/api@1.10.0)':
+  '@langchain/core@1.5.1(@opentelemetry/api@1.10.0)':
     dependencies:
       '@cfworker/json-schema': 4.1.6
       '@standard-schema/spec': 1.1.0
       js-tiktoken: 1.0.21
-      langsmith: 0.13.1(@opentelemetry/api@1.10.0)
+      langsmith: 0.14.0(@opentelemetry/api@1.10.0)
       mustache: 4.2.0
       p-queue: 6.6.2
       zod: 4.6.7
@@ -2642,23 +2642,23 @@ snapshots:
       - openai
       - ws
 
-  '@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))':
+  '@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))':
     dependencies:
-      '@langchain/core': 1.5.0(@opentelemetry/api@1.10.0)
+      '@langchain/core': 1.5.1(@opentelemetry/api@1.10.0)
 
-  '@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))':
+  '@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))':
     dependencies:
-      '@langchain/core': 1.5.0(@opentelemetry/api@1.10.0)
+      '@langchain/core': 1.5.1(@opentelemetry/api@1.10.0)
       '@langchain/protocol': 0.0.21
       '@types/json-schema': 7.0.15
       p-queue: 9.3.5
       p-retry: 7.1.1
 
-  '@langchain/langgraph@1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))(zod@4.6.7)':
+  '@langchain/langgraph@1.7.5(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))(zod@4.6.7)':
     dependencies:
-      '@langchain/core': 1.5.0(@opentelemetry/api@1.10.0)
-      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))
-      '@langchain/langgraph-sdk': 1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))
+      '@langchain/core': 1.5.1(@opentelemetry/api@1.10.0)
+      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))
+      '@langchain/langgraph-sdk': 1.17.0(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))
       '@langchain/protocol': 0.0.21
       '@standard-schema/spec': 1.1.0
       zod: 4.6.7
@@ -3174,15 +3174,15 @@ snapshots:
     dependencies:
       character-entities: 2.0.2
 
-  deepagents@1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)))(@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)))(@langchain/langgraph@1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))(zod@4.6.7))(langchain@1.6.7(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))(@opentelemetry/api@1.10.0))(langsmith@0.13.1(@opentelemetry/api@1.10.0)):
+  deepagents@1.17.0(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.1(@opentelemetry/api@1.10.0)))(@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.1(@opentelemetry/api@1.10.0)))(@langchain/langgraph@1.7.5(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))(zod@4.6.7))(langchain@1.6.8(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))(@opentelemetry/api@1.10.0))(langsmith@0.14.0(@opentelemetry/api@1.10.0)):
     dependencies:
-      '@langchain/core': 1.5.0(@opentelemetry/api@1.10.0)
-      '@langchain/langgraph': 1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))(zod@4.6.7)
-      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))
-      '@langchain/langgraph-sdk': 1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))
+      '@langchain/core': 1.5.1(@opentelemetry/api@1.10.0)
+      '@langchain/langgraph': 1.7.5(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))(zod@4.6.7)
+      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))
+      '@langchain/langgraph-sdk': 1.17.0(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))
       fast-glob: 3.3.3
-      langchain: 1.6.7(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))(@opentelemetry/api@1.10.0)
-      langsmith: 0.13.1(@opentelemetry/api@1.10.0)
+      langchain: 1.6.8(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))(@opentelemetry/api@1.10.0)
+      langsmith: 0.14.0(@opentelemetry/api@1.10.0)
       micromatch: 4.0.8
       yaml: 2.9.1
       zod: 4.6.7
@@ -3374,12 +3374,12 @@ snapshots:
     dependencies:
       commander: 15.1.0
 
-  langchain@1.6.7(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))(@opentelemetry/api@1.10.0):
+  langchain@1.6.8(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))(@opentelemetry/api@1.10.0):
     dependencies:
-      '@langchain/core': 1.5.0(@opentelemetry/api@1.10.0)
-      '@langchain/langgraph': 1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))(zod@4.6.7)
-      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0))
-      langsmith: 0.13.1(@opentelemetry/api@1.10.0)
+      '@langchain/core': 1.5.1(@opentelemetry/api@1.10.0)
+      '@langchain/langgraph': 1.7.5(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))(zod@4.6.7)
+      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.1(@opentelemetry/api@1.10.0))
+      langsmith: 0.14.0(@opentelemetry/api@1.10.0)
       zod: 4.6.7
     transitivePeerDependencies:
       - '@opentelemetry/api'
@@ -3390,7 +3390,7 @@ snapshots:
       - react-dom
       - ws
 
-  langsmith@0.13.1(@opentelemetry/api@1.10.0):
+  langsmith@0.14.0(@opentelemetry/api@1.10.0):
     dependencies:
       p-queue: 6.6.2
     optionalDependencies:
