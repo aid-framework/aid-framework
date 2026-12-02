@@ -30,224 +30,224 @@
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/agents.ts",
       "sha256": "6cfc32c21e0ecb7fe4db18c4769f96577db8e882e0ea49705f5d0e0867323d4c"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/contracts/index.ts",
       "sha256": "8074624fbda7d024fb3775c6de7848cf3a04f20b9dc2cd554cbc293dcddf3584"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/contracts/lookup_customer.ts",
       "sha256": "a12a19e8350bd2eeddcce248653e6b4821e435a7bbfd848d298ebef210e5448a"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/control.ts",
       "sha256": "154c0c291c31fd78f77b6425da9d69ecb8f065218705009dad3fe127aa6690d4"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/deps.ts",
       "sha256": "9c710f5fe58a581876686c082bf580315a1698a71ecb64b6b98025a66dc868ea"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/evals/classify_quality.ts",
       "sha256": "4a2255dcef14ba7790fe63037d9c68ea326d754fba1a733ba6e7774d89fdc828"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/evals/handbook_quality.ts",
       "sha256": "9f1f9b1d84e757309809fc0599f8a85f2d0dcab2f977d55662175dcb8b08c615"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/evals/index.ts",
       "sha256": "6918ce716230a96b9440a1fdcfaadb133430c1c2b68e2569f270ca7c6cb7bf2c"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/evals/run-evals.mjs",
       "sha256": "5912b308173814a60929b10ff3cbcc3f562256dd30c5d68fb465907002d56ee0"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/evals/triage_quality.ts",
       "sha256": "bc4191f02d74e8fd9d4eb280750a39aa8a0a70998323eaee72be23f2137f96fc"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/gateway/index.ts",
       "sha256": "5e5b967829accd463d2b1fc1e9299197c7b8324971c3b45786582af5883f0590"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/gateway/models.ts",
       "sha256": "c96388c926cdde6da3ed9308d873615254982f884a7a3df04fba189e4f4f9ef9"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/guardrails.ts",
       "sha256": "ee8c3a26b43a752395249c43228605bb724b9f4951df8cebf85c6eff44eb52d7"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/index.ts",
       "sha256": "4bbb43ff9516e31e2967f816937a1cf4966dc0b71fccb941953ab8746eeaf11a"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/observability.ts",
       "sha256": "1012f53b6852ee5318a287649425664a9ce8c4bb40f2f5c68f09ceed67fe1344"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/pipelines/answer_ticket.ts",
       "sha256": "ef29e3d8803534f7ef072941f31ef84f459098862fbbb5f1a7dd5fe80d359559"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/pipelines/index.ts",
       "sha256": "90ac81d19d6904438aa3a20ca71dea93e1d1e9e5eff8ff9b4e8889e87d0162d2"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/pipelines/triage.ts",
       "sha256": "448005df473aba91c020288bce49af4b4c137a50bffb1f959dd0772aafff4484"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/prompts/classify_ticket.ts",
       "sha256": "62a405ed353783a5220c2812283388ca707bf557ffe61419e1b5569060cd299f"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/prompts/index.ts",
       "sha256": "3ded624fe06612b9e8796a0b6b25374dc8585917edfc69ec28a4a41bc855eb52"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/prompts/triage_instructions.ts",
       "sha256": "f6ccb0cf6c2111f6008314beb0d36fea5610e844014e82571ca774e8f273aebc"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/requests.ts",
       "sha256": "db7131307255e1d5af0278e332b1f50ed0f185967a6bfb3d8e52b4d86d29b82d"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/retrieval/bindings.ts",
       "sha256": "0cc1dbc26280abcaafd78311b24840b0d94f876ab257dc0cd79d92c5b00c4a36"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/retrieval/index.ts",
       "sha256": "5a6ad3b2c6b01153008787d923af144e9efae447c2f90c4ee9782dfefec21476"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/retrieval/ingest/handbook.ts",
       "sha256": "f0fafd22d49231fd1ed5cacc0ee15d73810016756abdeec2a0d005dc48aabbff"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/retrieval/ingest/index.ts",
       "sha256": "080a1fe1174fa74ad8ce02fb96a41e274b9ee92ec79a6d54363fc2044442be3d"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/routes/answer_ticket.ts",
       "sha256": "07af7bb2b81037141bf5de6e8970b36b483f0e35c479cb85926810adbbbf7274"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/routes/index.ts",
       "sha256": "1cf6e1886bebad1fa9d4fea0d6aab87e27a9c88ee3ac1892e30f47a74029ebbb"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/routes/triage.ts",
       "sha256": "340fa3b184ff379fa68319404a8d7694807ab424ec3f76cbd9bb11664d906223"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/schemas.ts",
       "sha256": "b697078a92a98992819ddd04601c276f0e8fa29736d17c1610b67ee4965919c6"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/tools/index.ts",
       "sha256": "de82ad6b1305c5c427c948a68b4def38186b7b1d7a18fab53ffac1f0c8014b2a"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
-      "generatorVersion": "0.1.203",
+      "generatorVersion": "0.1.204",
       "owner": "generated",
       "path": "app/generated/tools/lookup_customer.ts",
       "sha256": "e616d7c210e01f5803e011202affcaa8d167e1f71187949cd904cc95ab9e778c"
@@ -255,7 +255,7 @@
   ],
   "generatedBy": {
     "generator": "@aid-framework/generator-ts-vercel",
-    "generatorVersion": "0.1.203",
+    "generatorVersion": "0.1.204",
     "irVersion": "0.5.0"
   },
   "manifestVersion": 1
