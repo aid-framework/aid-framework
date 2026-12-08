@@ -23,140 +23,140 @@
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/Dockerfile",
       "sha256": "2517505572f81b7a0c8ae70c6a27e2614490653736094e0e97ab7cd546eff5fe"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/__init__.py",
       "sha256": "f27ef9179a5a4def08b9db194aa5134db45d676f18f9ff35a374594de33b72fd"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/agents.py",
       "sha256": "680e9145fe7caea4f020da87ffb7b7522b4a423053473a72100739cc8d4e167a"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/contracts/__init__.py",
       "sha256": "a7530ce1a64109623dc8229a5d797fd009c5ad0711d5d7339b3cae2472331526"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/deps.py",
       "sha256": "0303c5466e94c2a634b8fcccb7dd931ea2fe159edaa11899f340535f851b68cf"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/evals/__init__.py",
       "sha256": "5ac3496a878be3b58acb8a8baf5f53546faa160b97592851fae44df240214463"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/gateway/__init__.py",
       "sha256": "5336f3bb7ca279a5475893dfe665e8c308eab5d9f24899a2e83d2d613a0dc83b"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/gateway/models.py",
       "sha256": "fe030f327f1e7c732cc8441d9e1afce744b7836cb363b4b51376010631161cc1"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/guardrails.py",
       "sha256": "bf052b1c31ab09f55c32574dee8dc8c9894ded4f053f806bf61c462db8e8bd10"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/observability.py",
       "sha256": "255203b674b1771079687cde73a993c22a0d6e396e030e302a32d6f5610e0ec1"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/pipelines/__init__.py",
       "sha256": "e33d7247507f25067e52a85052ee393008066ca9b2e0debcdf0fdfe801d6b896"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/pipelines/answer_message.py",
       "sha256": "8a224e524c3098a91b7fdeaf005dede8d1b9fe82ac56f6212da5fc93039bf5d6"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/prompts/__init__.py",
       "sha256": "71104cf9c2529f9bd1099367e0dffe490bf49f5eb4cca5f28b8f9ae7884180f2"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/prompts/reply_to_message.py",
       "sha256": "651ae0c7c58cd918e4fe77d4eea9bdaf9ce456c7733a6d6cf3c21f93f8d64a80"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/prompts/triage_message.py",
       "sha256": "f74ea95a5b794d2090a86679f9bcaa046d3106516b9890aa33cc30471573a02e"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/requests.py",
       "sha256": "e6ec67e602885670a5554b69907d632c6dab14d84df9417172b7af4605476ceb"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/routes/__init__.py",
       "sha256": "a2ec7bd6a9ac1f35c1acb7eaf4819a50afc4374793d081463de9d677a03f672d"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/routes/answer_message.py",
       "sha256": "bb094749f03a0eaccbef97ca023e32c80fdbf2ea58f5f476d5c4beb68a807163"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/schemas.py",
       "sha256": "147d964b025d136a5fcea03014eefab7f449a33b541700f990a7804c7fd97462"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
-      "generatorVersion": "0.1.204",
+      "generatorVersion": "0.1.205",
       "owner": "generated",
       "path": "app/generated/tools/__init__.py",
       "sha256": "d04da8af747f0bc0ae3b94ec777acd26cae7a788c2c2b14ad514814e2a2d5a1a"
@@ -164,7 +164,7 @@
   ],
   "generatedBy": {
     "generator": "@aid-framework/generator-py-fastapi",
-    "generatorVersion": "0.1.204",
+    "generatorVersion": "0.1.205",
     "irVersion": "0.5.0"
   },
   "manifestVersion": 1
