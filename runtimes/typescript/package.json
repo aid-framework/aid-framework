@@ -45,7 +45,7 @@
     "@langchain/langgraph-sdk": "1.17.0",
     "deepagents": "1.17.1",
     "langchain": "1.6.8",
-    "langsmith": "0.14.0"
+    "langsmith": "0.14.1"
   },
   "peerDependenciesMeta": {
     "@langchain/core": {
@@ -77,6 +77,6 @@
     "@langchain/langgraph-sdk": "1.17.0",
     "deepagents": "1.17.1",
     "langchain": "1.6.8",
-    "langsmith": "0.14.0"
+    "langsmith": "0.14.1"
   }
 }
