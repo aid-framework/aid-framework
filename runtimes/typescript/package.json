@@ -39,13 +39,13 @@
     "zod": "^4.3.6"
   },
   "peerDependencies": {
-    "@langchain/core": "1.5.1",
-    "@langchain/langgraph": "1.7.5",
+    "@langchain/core": "1.5.2",
+    "@langchain/langgraph": "1.7.7",
     "@langchain/langgraph-checkpoint": "1.2.3",
     "@langchain/langgraph-sdk": "1.17.0",
     "deepagents": "1.17.1",
-    "langchain": "1.6.8",
-    "langsmith": "0.14.1"
+    "langchain": "1.6.10",
+    "langsmith": "0.14.4"
   },
   "peerDependenciesMeta": {
     "@langchain/core": {
@@ -71,12 +71,12 @@
     }
   },
   "devDependencies": {
-    "@langchain/core": "1.5.1",
-    "@langchain/langgraph": "1.7.5",
+    "@langchain/core": "1.5.2",
+    "@langchain/langgraph": "1.7.7",
     "@langchain/langgraph-checkpoint": "1.2.3",
     "@langchain/langgraph-sdk": "1.17.0",
     "deepagents": "1.17.1",
-    "langchain": "1.6.8",
-    "langsmith": "0.14.1"
+    "langchain": "1.6.10",
+    "langsmith": "0.14.4"
   }
 }
