@@ -18,9 +18,9 @@ a command.
 
 | Symptom | Read this first | Then |
 | --- | --- | --- |
-| Answers are worse | `aid report <artifacts>` for the customer's measured cost and eval drift | `aid eval --compare` against the accepted baseline |
+| Answers are worse | `aid report artifacts` for the customer's measured cost and eval drift | `aid eval --compare` against the accepted baseline |
 | A field appears that should not | `observability.redact` and `observability.feedback.pii.redact` in the resolved spec | the trace sink for the run that carried it |
-| Spend is climbing | `aid report <artifacts> --budget <usd>` | `aid cost --estimate` to compare the declared path with the measured one |
+| Spend is climbing | `aid report artifacts --budget 25` | `aid cost --estimate` to compare the declared path with the measured one |
 | Errors or timeouts | the generated app's logs and the trace sink's `errors` column | `aid doctor` for a declared control nothing produces |
 | The build no longer passes | `aid validate --json` | the diagnostic's `path` and `hint`; do not edit `app/generated/` |
 
@@ -40,7 +40,7 @@ Two rules apply to all four:
    comparison refuses, the candidate is worse than what is in force and the answer is a
    revert of the merge that carried it -- not a new prompt written during the incident.
 2. **Find the run.** `aid trace` lists the runs the sink holds; `aid trace export --dataset
-   <name> --from <sink>` turns them into cases. Every case is tagged `unreviewed`, so do not
+   refunds --from traces` turns them into cases. Every case is tagged `unreviewed`, so do not
    wire the export straight into a CI gate: curate it first.
 3. **Ask which input changed.** A prompt edit, a model pin bump and a tool contract change
    are the three candidates. `git log` on the resolved spec and `app/business/` answers
@@ -62,7 +62,7 @@ population.
    and the guardrail actions; `aid validate --json` names any field the spec marks sensitive
    but does not withhold.
 2. **Read the trace, not the prompt.** The generated app replaces a withheld field with
-   `[redacted:<name>]` in the copy it records while the provider still receives the real
+   `[redacted:email]` in the copy it records while the provider still receives the real
    value, so the sink tells you what was recorded. A field that appears in prose has no field
    name to bind, and the delivery playbook states that limit instead of hiding it.
 3. **Stop the path.** There is no generated runtime kill switch yet. The fastest honest stop
@@ -80,7 +80,7 @@ separates what the build proved from what it only accepted.
 
 ## Cost or latency spike
 
-1. **Measure the fleet, not one request.** `aid report <artifacts> --budget <usd>` prints
+1. **Measure the fleet, not one request.** `aid report artifacts --budget 25` prints
    spans, cost, p95 latency and errors per deployment, with a dash for a deployment that
    recorded nothing. A dash is not zero, and a total across a partial fleet says how many
    deployments it covers.
@@ -111,7 +111,7 @@ separates what the build proved from what it only accepted.
    refused row is a customer whose next deploy would not build, which is an incident even if
    it is not paging yet.
 4. **Roll back by resolving, not by editing.** Revert the overlay or the base to the
-   committed revision, run `aid resolve <overlay> --check` to prove the resolved artifact
+   committed revision, run `aid resolve customers/acme.yaml --check` to prove the resolved artifact
    matches, and redeploy the artifact your CI already built. Nothing in AID applies or rolls
    back for you; the apply and its credential are the platform's.
 
@@ -119,10 +119,10 @@ separates what the build proved from what it only accepted.
 
 | Artifact | Where it lives | Why |
 | --- | --- | --- |
-| The trace sink | `artifacts/<customer>/` (a downloaded copy) | The only record of what the runs actually did |
-| The resolved spec | `customers/<customer>.spec.yaml` | What deployed, as a diff against a reviewed base |
+| The trace sink | `artifacts/acme/` (a downloaded copy) | The only record of what the runs actually did |
+| The resolved spec | `customers/acme.spec.yaml` | What deployed, as a diff against a reviewed base |
 | The accepted and candidate baselines | `app/evals/*.baseline.json` | The comparison that defines "worse" |
-| The approval record | `app/approvals/<name>.md` | Who approved what, for the review |
+| The approval record | `app/approvals/triage.md` | Who approved what, for the review |
 | The proposal and the guardrail set | the resolved spec | The boundary that was supposed to hold |
 
 Keep the copies outside the repository's generated tree. An incident review that reads a

@@ -405,6 +405,5 @@ agent evals](../walkthroughs/observability-export.md) for the improvement loop e
 
 For the method behind the sequence -- the doctrine, the six-stage lifecycle, the standard and
 enterprise tracks, the maturity ladder and the gaps that remain -- see
-[RFC 0011: the delivery operating model](../rfcs/0011-delivery-operating-model.md). When a
-delivered agent misbehaves, [Responding to an agent incident](./incident-response.md) is the
-first-fifteen-minutes page.
+`docs/rfcs/0011-delivery-operating-model.md`. When a delivered agent misbehaves,
+[Responding to an agent incident](./incident-response.md) is the first-fifteen-minutes page.
