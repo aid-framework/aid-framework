@@ -137,8 +137,58 @@ function controlsOf(deployment: DeploymentShape): UnverifiedControl[] {
   return controls;
 }
 
+/**
+ * The ownership labels the build can check for presence but not for truth. A reviewer is
+ * the only thing that can confirm `team-claims` exists or that `confidential` is the right
+ * classification for the data this service handles, so each label is listed with the path
+ * that declared it -- the same treatment as a region pin or an audit sink.
+ */
+function governanceControls(ir: IR): UnverifiedControl[] {
+  const controls: UnverifiedControl[] = [];
+  if (ir.project.owner !== undefined) {
+    controls.push({
+      control: 'project owner',
+      declared: ir.project.owner,
+      path: 'project.owner',
+    });
+  }
+  for (const agent of ir.agents) {
+    if (agent.owner !== undefined) {
+      controls.push({
+        control: `agent owner (${agent.id})`,
+        declared: agent.owner,
+        path: `agents.${agent.id}.owner`,
+      });
+    }
+    if (agent.dataClass !== undefined) {
+      controls.push({
+        control: `agent data class (${agent.id})`,
+        declared: agent.dataClass,
+        path: `agents.${agent.id}.dataClass`,
+      });
+    }
+  }
+  for (const pipeline of ir.pipelines) {
+    if (pipeline.owner !== undefined) {
+      controls.push({
+        control: `pipeline owner (${pipeline.id})`,
+        declared: pipeline.owner,
+        path: `pipelines.${pipeline.id}.owner`,
+      });
+    }
+    if (pipeline.dataClass !== undefined) {
+      controls.push({
+        control: `pipeline data class (${pipeline.id})`,
+        declared: pipeline.dataClass,
+        path: `pipelines.${pipeline.id}.dataClass`,
+      });
+    }
+  }
+  return controls;
+}
+
 function controlsFor(ir: IR): UnverifiedControl[] {
-  return ir.deployments.flatMap(controlsOf);
+  return [...ir.deployments.flatMap(controlsOf), ...governanceControls(ir)];
 }
 
 /** A two-column block wide enough for any control name, so the pack stays diffable. */

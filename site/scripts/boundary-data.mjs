@@ -21,6 +21,7 @@
 /** The concerns, in table order. A row key must appear here and here must be no other row. */
 export const BOUNDARY_CONCERNS = Object.freeze([
   'Profile selection',
+  'Ownership and data class',
   'Region pin',
   'Audit sink',
   'Private network',
@@ -46,6 +47,16 @@ export const BOUNDARY_TABLE_METADATA = Object.freeze({
     generated: "The profile's requirements, as refusals on every deployment",
     provide: 'The choice: `standard` or `enterprise`',
     risk: '`standard` ships with weaker required controls, by design',
+  },
+  'Ownership and data class': {
+    codes: ['ir/owner-missing', 'ir/data-class-missing'],
+    // The second column is derived from the registry, so the wording lives there. This row
+    // adds only the judgement: what is generated, what is yours, and the risk that remains.
+    generated:
+      'Nothing: the labels are declarations the build checks for presence. `aid fleet` reports the owners a fleet declares, and `aid review` lists every label as an item to confirm',
+    provide:
+      'The team that answers for the service, and the highest data classification it may handle',
+    risk: 'The build proves a label is present, not that the team exists or that the classification is correct',
   },
   'Region pin': {
     codes: ['ir/profile-region'],

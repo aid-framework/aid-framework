@@ -274,9 +274,14 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     name: 'cost',
-    summary: 'report cost and latency from the local trace sink',
-    usage: 'cost [dir] [--since <date>] [--budget <usd>]',
+    summary: 'report cost and latency from the local trace sink, or estimate from the spec',
+    usage: 'cost [dir] [--since <date>] [--budget <usd>] | cost --estimate [--spec <file>]',
     flags: [
+      booleanFlag(
+        'estimate',
+        'estimate per-run cost from the spec and the committed catalog instead of reading traces',
+      ),
+      valueFlag('spec', 'file', 'the spec to estimate; defaults to app/app.spec.yaml'),
       valueFlag(
         'since',
         'date',
@@ -290,6 +295,8 @@ export const COMMANDS: readonly Command[] = [
         dir: args.positionals[0],
         since: args.values.get('since'),
         budget: args.values.get('budget'),
+        estimate: args.booleans.has('estimate'),
+        spec: args.values.get('spec'),
       }),
   },
   {

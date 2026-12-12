@@ -206,9 +206,13 @@ describe('aid fleet', () => {
       'ap-southeast-2',
       '$1.50',
       'ok',
+      'platform-claims',
     ]) {
       expect(run.stdout).toContain(expected);
     }
+    // The owner column appears because this fleet declares one; a fleet written before
+    // 0.39 keeps the six columns it had rather than gaining a column of dashes.
+    expect(run.stdout).toMatch(/customer\s+profile\s+owner/);
     // The base spec is not an overlay and must not appear as a customer.
     expect(run.stdout).not.toContain('demo ');
   });
@@ -222,6 +226,8 @@ describe('aid fleet', () => {
         customer: string;
         profile: string;
         regions: string;
+        owners: string;
+        dataClasses: string;
         costCeiling: string;
         applied: number;
         status: string;
@@ -234,6 +240,8 @@ describe('aid fleet', () => {
     expect(customer?.customer).toBe('acme-eu');
     expect(customer?.profile).toBe('enterprise');
     expect(customer?.regions).toBe('ap-southeast-2');
+    expect(customer?.owners).toBe('platform-claims');
+    expect(customer?.dataClasses).toBe('confidential');
     expect(customer?.costCeiling).toBe('$1.50');
     expect(customer?.applied).toBe(4);
     expect(customer?.status).toBe('ok');

@@ -48,7 +48,8 @@
         "0.35",
         "0.36",
         "0.37",
-        "0.38"
+        "0.38",
+        "0.39"
       ]
     },
     "profile": {
@@ -208,6 +209,11 @@
         "name": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]{0,63}$"
+        },
+        "owner": {
+          "description": "The team accountable for this service, as a slug (`team-claims`, `platform.support`). Spec 0.39. `profile: enterprise` refuses a document without one, and `aid review` lists it as a declaration the build cannot check: no build knows whether the named team exists.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9._-]{0,63}$"
         },
         "namespace": {
           "description": "Dotted namespace used to qualify generated symbols.",
@@ -1214,6 +1220,16 @@
       "additionalProperties": false,
       "properties": {
         "description": { "type": "string" },
+        "owner": {
+          "description": "The team accountable for this pipeline, as a slug. Spec 0.39. `profile: enterprise` refuses a pipeline without one, because a route or a batch job with no named owner has nobody to answer for it.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9._-]{0,63}$"
+        },
+        "dataClass": {
+          "description": "The highest data classification this pipeline may handle, as a slug. Spec 0.39. `profile: enterprise` refuses a pipeline without one; the build checks that the label is declared, not that it is correct.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
         "trigger": {
           "description": "How the pipeline starts. `http` mounts a route; `manual` starts nothing on its own and exists so a `target: batch` deployment can run the pipeline once to completion. Exactly one of the two is declared.",
           "type": "object",
@@ -1553,6 +1569,16 @@
       "additionalProperties": false,
       "properties": {
         "name": { "type": "string", "minLength": 1 },
+        "owner": {
+          "description": "The team accountable for this agent, as a slug. Spec 0.39. `profile: enterprise` refuses an agent without one, and `aid review` lists it as a declaration the build cannot check.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9._-]{0,63}$"
+        },
+        "dataClass": {
+          "description": "The highest data classification this agent may handle, as a slug (`public`, `internal`, `confidential`, `restricted`, or a customer's own label). Spec 0.39. `profile: enterprise` refuses an agent without one; the build checks that the label is declared, not that it is correct.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
         "instructions": {
           "description": "Prompt alias supplying the agent's instructions.",
           "$ref": "#/$defs/name"

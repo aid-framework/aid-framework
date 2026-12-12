@@ -28,7 +28,7 @@ Every command accepts `-h` / `--help` for its own usage. All except `dev` accept
 | [`ingest`](#ingest) | index a retriever corpus into the store the spec declares |
 | [`kb`](#kb) | ask the engine that owns a managed knowledge base to re-ingest it |
 | [`eval`](#eval) | run the eval gate, record the baseline it measures against, or apply a promotion policy |
-| [`cost`](#cost) | report cost and latency from the local trace sink |
+| [`cost`](#cost) | report cost and latency from the local trace sink, or estimate from the spec |
 | [`trace`](#trace) | inspect a traced run, or export runs as a dataset an eval can read |
 | [`report`](#report) | compare many deployments from their trace sinks and recorded eval baselines |
 | [`visualize`](#visualize) | draw the spec as a graph and serve it locally, redrawing when the file changes |
@@ -228,14 +228,16 @@ aid eval [spec] [--target <name>] [--suite <id>] [--baseline] [--record <transcr
 
 ## `cost`
 
-report cost and latency from the local trace sink
+report cost and latency from the local trace sink, or estimate from the spec
 
 ```sh
-aid cost [dir] [--since <date>] [--budget <usd>]
+aid cost [dir] [--since <date>] [--budget <usd>] | cost --estimate [--spec <file>]
 ```
 
 | Option | Description |
 | --- | --- |
+| `--estimate` | estimate per-run cost from the spec and the committed catalog instead of reading traces |
+| `--spec <file>` | the spec to estimate; defaults to app/app.spec.yaml |
 | `--since <date>` | only count spans that started at or after this date (YYYY-MM-DD or an ISO 8601 instant) |
 | `--budget <usd>` | fail when the measured cost exceeds this ceiling |
 | `--json` | print one JSON document on stdout |

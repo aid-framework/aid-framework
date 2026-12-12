@@ -54,7 +54,7 @@ def generated_capabilities() -> dict[str, Any]:
         },
         "emitsAgainst": {"structuredOutput": "pydantic", "tracing": "otel-genai"},
         "generator": "@aid-framework/generator-py-fastapi",
-        "irVersion": "0.5.0",
+        "irVersion": "0.6.0",
         "models": {
             "advertised": {"fast": ["Capability.STRUCTURED_OUTPUT", "Capability.TOOL_CALLING"]},
             "unrepresentable": {"fast": []},

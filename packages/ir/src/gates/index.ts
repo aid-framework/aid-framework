@@ -43,6 +43,7 @@ import {
   observabilityExportGate,
 } from './observability.js';
 import { orchestrationDeepagentsGate } from './orchestration.js';
+import { ownershipGate } from './ownership.js';
 import { profileGate } from './profile.js';
 import { promotionGate } from './promotion.js';
 import { referentialGate } from './referential.js';
@@ -71,6 +72,7 @@ export const GATES = {
   network: networkGate,
   'orchestration/deepagents': orchestrationDeepagentsGate,
   profile: profileGate,
+  ownership: ownershipGate,
   state: stateGate,
   approvals: approvalGate,
   'observability/export': observabilityExportGate,

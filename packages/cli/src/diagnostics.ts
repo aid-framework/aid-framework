@@ -124,6 +124,13 @@ export const CLI_DIAGNOSTIC_CODES = {
   // traces (`1`) rather than on the project.
   costBudgetInvalid: 'cli/cost-budget-invalid',
   costOverBudget: 'cli/cost-over-budget',
+  // `aid cost --estimate` reads the spec instead of the trace sink. A trace-only flag
+  // beside it is a wrong invocation (`2`). An eval the catalog cannot price, or a
+  // document with no evals to price, is reported rather than guessed at, so the estimate
+  // never reads as a measurement.
+  costEstimateFlags: 'cli/cost-estimate-flags',
+  costEstimateEmpty: 'cli/cost-estimate-empty',
+  costEstimateUnpriced: 'cli/cost-estimate-unpriced',
   // `aid trace` selects one run out of those files. A selector that matches nothing, or
   // more than one, is a wrong invocation (`2`), not a verdict on the project.
   traceRunNotFound: 'cli/trace-run-not-found',

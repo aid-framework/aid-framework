@@ -323,6 +323,7 @@ and the risk that remains — beside the checklist to run before the review.
 | Control | What the spec declares | Refused when missing | What exists today |
 | --- | --- | --- | --- |
 | Profile | `profile: enterprise` | `ir/profile-unknown` | Gated, and it is what makes the rows below non-optional |
+| Ownership and data class | `project.owner`, `agents[].owner`/`dataClass`, `pipelines[].owner`/`dataClass` | `ir/owner-missing`; `ir/data-class-missing` | Gated from spec `0.39`. `aid review` lists every label as a declaration the build cannot confirm, and `aid fleet` prints the owners a fleet declares |
 | Region pin | `deployments.<d>.region` | `ir/profile-region` | Gated and generated into the infra module |
 | Audit sink | `deployments.<d>.audit` | `ir/profile-audit` | Gated and generated; the archive is declared only when the document pins one |
 | Redaction of recorded text | `observability.redact` | `ir/security-redaction-incomplete` | Enforced by the pipeline at the render and by an agent run at its tool arguments, and honoured by `aid trace export` for both. Two stated limits: a value arriving only in prose, and a document that declares no tool, which the build refuses |
@@ -401,3 +402,9 @@ Read next: [One base spec, one overlay per customer](../walkthroughs/overlays-an
 the five refusals drawn out in full, [One report across every customer
 deployment](../walkthroughs/fleet-report.md) for the report's own refusals, or [Trace export and
 agent evals](../walkthroughs/observability-export.md) for the improvement loop end to end.
+
+For the method behind the sequence -- the doctrine, the six-stage lifecycle, the standard and
+enterprise tracks, the maturity ladder and the gaps that remain -- see
+[RFC 0011: the delivery operating model](../rfcs/0011-delivery-operating-model.md). When a
+delivered agent misbehaves, [Responding to an agent incident](./incident-response.md) is the
+first-fifteen-minutes page.

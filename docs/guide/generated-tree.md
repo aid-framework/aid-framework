@@ -185,7 +185,7 @@ argument or an environment layer: the process reads a declared secret when a mod
   "generatedBy": {
     "generator": "@aid-framework/generator-py-fastapi",
     "generatorVersion": "<version that ran gen>",
-    "irVersion": "0.5.0"
+    "irVersion": "0.6.0"
   },
   "files": [
     {

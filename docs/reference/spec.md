@@ -52,6 +52,7 @@ Semantic cache settings. `threshold` is the minimum cosine similarity (0..1) a n
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | `string` | yes | — |
+| `owner` | `string` | no | The team accountable for this service, as a slug (`team-claims`, `platform.support`). Spec 0.39. `profile: enterprise` refuses a document without one, and `aid review` lists it as a declaration the build cannot check: no build knows whether the named team exists. |
 | `namespace` | `string` | no | Dotted namespace used to qualify generated symbols. |
 | `description` | `string` | no | — |
 | `targets` | array of `py-fastapi`, `ts-vercel` | no | Generator targets to emit. Defaults to [py-fastapi] when omitted. |
@@ -502,6 +503,8 @@ Takes the value `"approval-respected"` and no other keys.
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `description` | `string` | no | — |
+| `owner` | `string` | no | The team accountable for this pipeline, as a slug. Spec 0.39. `profile: enterprise` refuses a pipeline without one, because a route or a batch job with no named owner has nobody to answer for it. |
+| `dataClass` | `string` | no | The highest data classification this pipeline may handle, as a slug. Spec 0.39. `profile: enterprise` refuses a pipeline without one; the build checks that the label is declared, not that it is correct. |
 | `trigger` | one of 2 (fields below) | yes | How the pipeline starts. `http` mounts a route; `manual` starts nothing on its own and exists so a `target: batch` deployment can run the pipeline once to completion. Exactly one of the two is declared. |
 | `steps` | array of `step` | yes | — |
 
@@ -648,6 +651,8 @@ Data-driven control flow: asks a declared `choice` decision what the input is, t
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | `string` | no | — |
+| `owner` | `string` | no | The team accountable for this agent, as a slug. Spec 0.39. `profile: enterprise` refuses an agent without one, and `aid review` lists it as a declaration the build cannot check. |
+| `dataClass` | `string` | no | The highest data classification this agent may handle, as a slug (`public`, `internal`, `confidential`, `restricted`, or a customer's own label). Spec 0.39. `profile: enterprise` refuses an agent without one; the build checks that the label is declared, not that it is correct. |
 | `instructions` | `name` | yes | Prompt alias supplying the agent's instructions. |
 | `model` | `name` | yes | — |
 | `tools` | array of `name` | no | — |

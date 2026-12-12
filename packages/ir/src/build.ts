@@ -263,12 +263,15 @@ function buildProject(raw: unknown): ProjectShape {
   const name = asString(record.name) ?? '';
   const namespace = asString(record.namespace) ?? name;
   const targets = asStringArray(record.targets);
-  return {
+  const project: ProjectShape = {
     name,
     namespace,
     description: asString(record.description),
     targets: targets.length === 0 ? [DEFAULT_TARGET] : targets,
   };
+  const owner = asString(record.owner);
+  if (owner !== undefined) project.owner = owner;
+  return project;
 }
 
 function buildTypes(raw: unknown, context: BuildContext): TypeShape[] {
@@ -851,6 +854,10 @@ function buildPipelines(
     };
     const description = asString(entry.description);
     if (description !== undefined) pipeline.description = description;
+    const owner = asString(entry.owner);
+    if (owner !== undefined) pipeline.owner = owner;
+    const dataClass = asString(entry.dataClass);
+    if (dataClass !== undefined) pipeline.dataClass = dataClass;
     return pipeline;
   });
 }
@@ -1333,6 +1340,11 @@ function buildAgents(
     // connection string and kind disagree.
     const state = buildState(entry.state, ['agents', id, 'state'], context) ?? projectState;
     if (state !== undefined) agent.state = state;
+
+    const owner = asString(entry.owner);
+    if (owner !== undefined) agent.owner = owner;
+    const dataClass = asString(entry.dataClass);
+    if (dataClass !== undefined) agent.dataClass = dataClass;
 
     const structuredOutput = asString(entry.structuredOutput);
     if (structuredOutput !== undefined) {

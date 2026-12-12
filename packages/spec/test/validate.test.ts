@@ -505,6 +505,52 @@ describe('invalid fixtures', () => {
 
     expect(text.split('\n')[diagnostic.line - 1]).toContain('agents:');
   });
+
+  it('refuses an ownership label in a document that predates it, at its own path', () => {
+    const text = 'specVersion: "0.38"\nproject:\n  name: desk\n  owner: team-claims\n';
+    const result = checkSpecText(text);
+
+    expect(result.diagnostics).toHaveLength(1);
+    const [diagnostic] = result.diagnostics;
+    expect(diagnostic?.code).toBe(DIAGNOSTIC_CODES.notSupported);
+    expect(diagnostic?.path).toEqual(['project', 'owner']);
+    expect(diagnostic?.message).toContain('requires specVersion 0.39');
+    expect(diagnostic?.hint).toContain('set specVersion: "0.39"');
+  });
+
+  it('refuses an agent data class below 0.39 and accepts it at 0.39', () => {
+    const agent = [
+      'agents:',
+      '  triage:',
+      '    instructions: ask',
+      '    model: fast',
+      '    maxSteps: 2',
+      '    dataClass: confidential',
+    ].join('\n');
+    const base = [
+      'project:',
+      '  name: desk',
+      'models:',
+      '  fast:',
+      '    provider: fake',
+      '    modelId: fake-deterministic-1',
+      'prompts:',
+      '  ask:',
+      '    version: 1',
+      '    model: fast',
+      '    template: hi',
+      '    output:',
+      '      kind: text',
+    ].join('\n');
+
+    const refused = checkSpecText(`specVersion: "0.38"\n${base}\n${agent}\n`);
+    expect(refused.diagnostics).toHaveLength(1);
+    const [diagnostic] = refused.diagnostics;
+    expect(diagnostic?.path).toEqual(['agents', 'triage', 'dataClass']);
+    expect(diagnostic?.message).toContain('requires specVersion 0.39');
+
+    expect(checkSpecText(`specVersion: "0.39"\n${base}\n${agent}\n`).diagnostics).toEqual([]);
+  });
 });
 
 describe('remote retriever sources', () => {

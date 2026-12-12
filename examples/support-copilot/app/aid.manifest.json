@@ -152,7 +152,7 @@
       "generatorVersion": "0.1.207",
       "owner": "generated",
       "path": "app/generated/observability.py",
-      "sha256": "b07e440d5d18ef3500d6c9f8303e145fb33829574eef2bd10b2b306746b870ca"
+      "sha256": "664418bbc5417f5139f117216c41473fea43aa9ab78a7c0239db62ccd0363aae"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
@@ -298,7 +298,7 @@
   "generatedBy": {
     "generator": "@aid-framework/generator-py-fastapi",
     "generatorVersion": "0.1.207",
-    "irVersion": "0.5.0"
+    "irVersion": "0.6.0"
   },
   "manifestVersion": 1
 }
