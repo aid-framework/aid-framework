@@ -1,4 +1,4 @@
-specVersion: "0.38"
+specVersion: "0.39"
 
 # The widest document in the repository.
 #
@@ -18,6 +18,12 @@ project:
   name: warranty-claims
   namespace: acme.warranty
   description: An OEM warranty desk -- intake, a local policy corpus beside a managed archive, one routing decision, a pausable adjudicating agent that hands off to a depot specialist, and two placements of the same service.
+  # The ownership labels the enterprise profile requires from 0.39. They are declarations,
+  # not controls: the gate proves an owner and a data class are named, and `aid review`
+  # lists them as things a reviewer confirms. `dataClass` is the highest classification the
+  # workload may handle -- claim text carries a VIN and a customer id, so every agent here
+  # is `confidential`.
+  owner: warranty-platform
   targets:
     - py-fastapi
 
@@ -713,6 +719,8 @@ agents:
   # and under `profile: enterprise` the pause is not optional.
   adjudicator:
     name: Warranty adjudicator
+    owner: warranty-platform
+    dataClass: confidential
     instructions: adjudicator_brief
     model: adjudicate
     tools: [lookup_vehicle, score_risk, order_part, issue_credit, open_escalation]
@@ -735,6 +743,8 @@ agents:
   # handoff does not inherit the sender's ceilings.
   specialist:
     name: Depot specialist
+    owner: warranty-platform
+    dataClass: confidential
     instructions: specialist_brief
     model: fast
     tools: [order_part, notify_dealer]
@@ -749,6 +759,8 @@ agents:
   # completion, so an agent that can pause or that declares memory is not a legal target.
   auditor:
     name: Policy auditor
+    owner: warranty-platform
+    dataClass: confidential
     instructions: auditor_brief
     model: fast
     guardrails: [claim_output]
@@ -772,6 +784,8 @@ state:
 pipelines:
   warranty_intake:
     description: Intake to determination. The whole step vocabulary this build supports, in one route.
+    owner: warranty-platform
+    dataClass: confidential
     trigger:
       http:
         method: post

@@ -66,6 +66,10 @@ live traffic, and `ingress: internal` is what actually selects the private subne
 `warranty-claims` below writes it. Read [the migrations](../../docs/migration.md) before copying a
 deployment block out of this one.
 
+For the same reason it declares no ownership labels: `project.owner` and `agents[].owner`/`dataClass`
+arrived in 0.39, and a document may only declare a key its version offers. `warranty-claims` is the
+scenario that carries them.
+
 Delete `audit`, `identity`, `network` or `approvals` from the deployment and `aid validate` refuses the
 document with `ir/profile-audit`, `ir/profile-identity`, `ir/profile-network` or
 `ir/profile-approvals` respectively. That is the whole point of the profile, and it is what
@@ -84,6 +88,10 @@ that does this job"; this one answers "what does one spec look like when it does
 It is still a single file: one HTTP pipeline of fourteen steps, six tools, three agents, two
 retrievers, eight guardrails, one decision, five evals and two deployments.
 
+- **Ownership and data class.** `project.owner` names the team that answers for the service, and every
+  agent and pipeline carries an `owner` and a `dataClass`. Under `profile: enterprise` at spec 0.39 the
+  build refuses a document that leaves either out; `aid review` lists the labels as declarations it
+  cannot verify, because no build knows whether the team exists or the classification is right.
 - **Contracts.** `ClaimIntake` in, `ClaimPacket` out, and the intermediate structs — `VehicleRecord`,
   `RiskAssessment`, `PartOrder`, `OrderReceipt`, `PolicyCitation` — that steps bind along the way. The
   response model comes from what `emit` binds, so it is not hand-written.
