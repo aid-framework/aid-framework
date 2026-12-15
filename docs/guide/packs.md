@@ -55,8 +55,21 @@ The fragment is a partial spec document. It may contribute `types`, `models`, `p
 declare `overridable`, `profile`, `project`, `specVersion` or `deployments`: those belong
 to the base, so a pack cannot open an override contract or move the delivery boundary.
 
-The shipped library starts with four packs: `pii-guardrails`, `observability-otlp`,
-`approval-state` and `rag-citations`.
+The shipped library starts with seven packs:
+
+| Pack | What it adds |
+| --- | --- |
+| `pii-guardrails` | Offline input, output and tool-call PII guardrails that block, plus a fixture corpus |
+| `injection-guardrails` | Offline input and output prompt-injection and jailbreak guardrails |
+| `managed-guardrails-bedrock` | An AWS Bedrock managed guardrail (`engine: bedrock`) that screens prompt text and blocks on PII, hate, violence or misconduct |
+| `managed-guardrails-model-armor` | A Vertex AI Model Armor guardrail (`engine: model-armor`) for prompt injection, unsafe content, malicious URIs and sensitive data |
+| `observability-otlp` | OTLP trace export, feedback signals, redaction and retention |
+| `approval-state` | A confirmed write-style tool and a durable state store for human-in-the-loop runs |
+| `rag-citations` | A local-document retriever with hybrid search, lexical reranking and citation traits |
+
+Managed guardrail packs require the deployment to be on the matching cloud: AWS for
+Bedrock and Google Cloud for Model Armor, where the infra modules create the managed
+resource and wire the environment variable the runtime reads.
 
 ## Compose and pin
 

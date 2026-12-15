@@ -1,0 +1,232 @@
+specVersion: "0.39"
+
+# A resident-services desk on Google Cloud: the managed Model Armor engine screens prompt
+# text on the way in and on the way out, a human approves the case write, and the run is
+# durable across the approval pause. The pipeline is the guarded front door; the agent is
+# the approval-backed write path. Both name the same managed guardrail.
+project:
+  name: resident-services
+  owner: digital-services
+  namespace: acme.resident
+  description: A resident-services assistant whose inbound and outbound text is screened by Vertex AI Model Armor and whose write path pauses for a human approver.
+  targets:
+    - py-fastapi
+
+profile: enterprise
+
+overridable:
+  deployments.gcp.region:
+    from: [europe-west4, europe-west1]
+  models.fast.modelId:
+    from: [gpt-4o-mini, gpt-4.1-mini]
+  agents.intake_agent.maxCostBudget:
+    max: 1.5
+  evals.request_quality.gate.maxRegression:
+    max: 0.1
+
+types:
+  RequestClassification:
+    kind: struct
+    fields:
+      category:
+        type: string
+        required: true
+        enum: [housing, waste, transport, other]
+      summary:
+        type: string
+        required: true
+  CaseRequest:
+    kind: struct
+    fields:
+      subject:
+        type: string
+        required: true
+      category:
+        type: string
+        required: true
+
+models:
+  fast:
+    provider: openai
+    modelId: gpt-4o-mini
+    apiKeyEnv: OPENAI_API_KEY
+    capabilities: [json-schema, tools]
+    costProfile: openai-gpt-4o-mini
+    limits:
+      maxInputTokens: 8192
+      maxOutputTokens: 512
+
+prompts:
+  classify_request:
+    version: 2
+    model: fast
+    template: |
+      Classify one resident request for the city services desk.
+      Subject: {{subject}}
+    variables:
+      subject:
+        type: string
+        required: true
+    output:
+      kind: structured
+      schema: RequestClassification
+  intake_instructions:
+    version: 1
+    model: fast
+    template: |
+      You handle resident requests. Open a case only after the resident confirms.
+    output:
+      kind: text
+
+tools:
+  open_case:
+    description: Open a tracked case for a resident request.
+    input: CaseRequest
+    output: CaseRequest
+    handler:
+      kind: business
+      symbol: open_case
+    sideEffects: write
+    requiresConfirmation: true
+    auth: "isAuthenticated() and hasScope('cases:write')"
+
+state:
+  kind: postgres
+  urlEnv: DATABASE_URL
+  ttlHours: 168
+  signingKeyEnv: AID_CHECKPOINT_KEY
+  checkpointTtlMinutes: 30
+
+agents:
+  intake_agent:
+    name: Resident intake agent
+    owner: digital-services
+    dataClass: confidential
+    instructions: intake_instructions
+    model: fast
+    tools: [open_case]
+    guardrails: [model_armor_screen, write_tool_guard]
+    maxSteps: 6
+    maxCostBudget: 1.5
+    state:
+      kind: postgres
+      urlEnv: DATABASE_URL
+      ttlHours: 24
+      signingKeyEnv: AID_CHECKPOINT_KEY
+      checkpointTtlMinutes: 30
+    humanInTheLoop:
+      when: "not hasRole('auto_approver')"
+      channel: resident-review
+
+guardrails:
+  model_armor_screen:
+    engine: model-armor
+    stages: [input, output]
+    action: block
+    modelArmor:
+      rai:
+        hate: medium-and-above
+        harassment: medium-and-above
+        dangerous: high
+      promptInjection: medium-and-above
+      maliciousUri: true
+      sensitiveData: true
+    onFail:
+      message: Vertex AI Model Armor refused this content.
+      log: true
+  write_tool_guard:
+    stages: [tool-call]
+    policies: [pii-detect, secret-scan]
+    action: block
+    tools: [open_case]
+    onFail:
+      message: The case write carried personal data or a secret, so it was not sent.
+      log: true
+
+observability:
+  trace: true
+  export: otlp
+  endpointEnv: OTEL_EXPORTER_OTLP_ENDPOINT
+  feedback:
+    signals:
+      rating:
+        kind: thumbs
+        description: Was this answer useful
+      correction:
+        kind: correction
+        description: The category the resident expected
+      handoff:
+        kind: escalation
+        description: The request was escalated to a human
+    pii:
+      redact:
+        - subject
+    retentionDays: 90
+    persistent: true
+
+evals:
+  request_quality:
+    target: pipeline:triage_request
+    dataset:
+      source: file
+      uri: evals/request.json
+    metrics:
+      - kind: json-schema
+        schema: RequestClassification
+    gate:
+      ci: true
+      maxRegression: 0.05
+      minMean: 0.8
+      promotion:
+        allowedQualityDrop: 0.01
+        baseline:
+          prompt: classify_request
+          version: 1
+        approval:
+          by: [digital-services-lead]
+          record: app/approvals/triage.md
+
+deployments:
+  gcp:
+    target: container
+    cloud: gcp
+    region: europe-west4
+    audit:
+      sink: gcs
+      retentionDays: 400
+    identity:
+      kind: oidc
+      issuer: https://login.example.com
+      audience: aid-resident-services
+      jwksUri: https://login.example.com/.well-known/jwks.json
+      verifiedBy: aid
+    network:
+      ingress: internal
+      allowFrom: [10.0.0.0/8]
+      egress: declared-only
+    approvals:
+      require: [security, platform]
+      minApprovers: 2
+    secrets: [OPENAI_API_KEY]
+
+pipelines:
+  triage_request:
+    description: Classify one resident request after Model Armor screens the text.
+    owner: digital-services
+    dataClass: confidential
+    trigger:
+      http:
+        method: post
+        path: /requests/triage
+    steps:
+      - guard:
+          guardrail: model_armor_screen
+          stage: input
+          text: "{{ event.subject }}"
+      - generate:
+          prompt: classify_request
+          input:
+            subject: "{{ event.subject }}"
+          as: classification
+      - emit:
+          event: RequestClassification

@@ -1,0 +1,22 @@
+{
+  "name": "request_quality",
+  "version": "1",
+  "cases": [
+    {
+      "id": "housing-repair",
+      "input": "My building has had no heating for two days, who repairs it?"
+    },
+    {
+      "id": "missed-collection",
+      "input": "The recycling truck did not collect our street this morning."
+    },
+    {
+      "id": "bus-route",
+      "input": "Is the number 42 bus running on Sunday between the station and the clinic?"
+    },
+    {
+      "id": "other-question",
+      "input": "Can you tell me which department handles noise complaints at night?"
+    }
+  ]
+}

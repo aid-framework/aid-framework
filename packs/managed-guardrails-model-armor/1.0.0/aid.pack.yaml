@@ -1,0 +1,8 @@
+version: 1
+name: managed-guardrails-model-armor
+packVersion: 1.0.0
+description: A Vertex AI Model Armor guardrail template that screens input and output text for prompt injection, unsafe content, malicious URIs and sensitive data.
+minSpecVersion: "0.15"
+requires:
+  env: [MODEL_ARMOR_TEMPLATE]
+fragment: fragment.yaml

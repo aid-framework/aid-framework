@@ -1,0 +1,6 @@
+version: 1
+name: injection-guardrails
+packVersion: 1.0.0
+description: Offline input and output prompt-injection and jailbreak guardrails that block before a model call or an emitted answer.
+minSpecVersion: "0.2"
+fragment: fragment.yaml

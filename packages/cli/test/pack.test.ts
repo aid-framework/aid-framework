@@ -87,6 +87,9 @@ describe('aid pack list', () => {
     const names = report.packs.map((pack) => `${pack.name}@${pack.packVersion}`);
     expect(names).toEqual([
       'approval-state@1.0.0',
+      'injection-guardrails@1.0.0',
+      'managed-guardrails-bedrock@1.0.0',
+      'managed-guardrails-model-armor@1.0.0',
       'observability-otlp@1.0.0',
       'pii-guardrails@1.0.0',
       'rag-citations@1.0.0',
@@ -152,6 +155,9 @@ describe('aid pack resolve', () => {
 
   it.each([
     ['approval-state@1.0.0'],
+    ['injection-guardrails@1.0.0'],
+    ['managed-guardrails-bedrock@1.0.0'],
+    ['managed-guardrails-model-armor@1.0.0'],
     ['rag-citations@1.0.0'],
     ['pii-guardrails@1.0.0'],
     ['observability-otlp@1.0.0'],

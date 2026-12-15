@@ -1,0 +1,20 @@
+# Reference this guardrail from the agents and pipelines that should use it:
+#   guardrails: [pack_model_armor_screen]
+# The deployment must be on Google Cloud (the infra modules create the
+# google_model_armor_template resource and wire MODEL_ARMOR_TEMPLATE).
+guardrails:
+  pack_model_armor_screen:
+    engine: model-armor
+    stages: [input, output]
+    action: block
+    modelArmor:
+      rai:
+        hate: medium-and-above
+        harassment: medium-and-above
+        dangerous: high
+      promptInjection: medium-and-above
+      maliciousUri: true
+      sensitiveData: true
+    onFail:
+      message: The Vertex AI Model Armor guardrail refused this content.
+      log: true

@@ -1,0 +1,17 @@
+# Reference these guardrail names from the agents and pipelines that should use them:
+#   guardrails: [pack_injection_inbound, pack_injection_outbound]
+guardrails:
+  pack_injection_inbound:
+    stages: [input]
+    policies: [prompt-injection, jailbreak]
+    action: block
+    onFail:
+      message: The request looked like an attempt to override the assistant's instructions.
+      log: true
+  pack_injection_outbound:
+    stages: [output]
+    policies: [prompt-injection]
+    action: block
+    onFail:
+      message: The response looked like an attempt to override instructions, so it was withheld.
+      log: true
