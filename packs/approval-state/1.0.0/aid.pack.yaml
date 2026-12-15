@@ -1,0 +1,8 @@
+version: 1
+name: approval-state
+packVersion: 1.0.0
+description: A confirmed write-style tool and a durable state store for human-in-the-loop runs.
+minSpecVersion: "0.32"
+requires:
+  env: [AID_STATE_DATABASE_URL, AID_STATE_SIGNING_KEY]
+fragment: fragment.yaml

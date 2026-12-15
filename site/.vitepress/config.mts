@@ -319,6 +319,7 @@ export default defineConfig({
             { text: 'Serving an app', link: '/guide/serving' },
             { text: 'Delivering to many customers', link: '/guide/delivery' },
             { text: 'Running a portfolio across projects', link: '/guide/portfolio' },
+            { text: 'Reusable accelerator packs', link: '/guide/packs' },
             { text: 'Responding to an agent incident', link: '/guide/incident-response' },
             { text: 'What AID enforces, and what stays yours', link: '/guide/boundary' },
             { text: 'Improving an agent over time', link: '/guide/improvement-loop' },

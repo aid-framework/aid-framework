@@ -30,6 +30,8 @@ import type { CommandOutcome } from '../output.js';
 import { group, outcome, usd } from '../output.js';
 import type { ResolvedOverlay } from '../overlays.js';
 import { basePathOf, resolveOverlay } from '../overlays.js';
+import type { PackState } from '../packs.js';
+import { checkPackLock, parsePackLock } from '../packs.js';
 import { absolutePath, repoPath } from '../paths.js';
 import type { PortfolioManifest, PortfolioProject } from '../portfolio.js';
 import { parsePortfolioManifest, portfolioPathOf } from '../portfolio.js';
@@ -96,6 +98,21 @@ interface Row {
   readonly codes: readonly string[];
 }
 
+type ProjectPackState = PackState | 'invalid' | 'unreadable';
+
+interface ProjectPacks {
+  readonly lockfile: string;
+  readonly state: ProjectPackState;
+  readonly packs: readonly {
+    readonly name: string;
+    readonly packVersion: string;
+    readonly state: PackState;
+    readonly libraryVersion?: string;
+    readonly inherits: readonly string[];
+  }[];
+  readonly inherits: readonly string[];
+}
+
 interface PortfolioRow extends Row {
   readonly project: string;
   readonly owner: string;
@@ -105,6 +122,7 @@ interface PortfolioRow extends Row {
   readonly measured: MeasuredRow | undefined;
   readonly resolvedPath: string;
   readonly resolvedState: 'current' | 'outdated' | 'missing' | 'not-applicable';
+  readonly packs: ProjectPacks | undefined;
 }
 
 interface MeasuredRow {
@@ -249,6 +267,50 @@ function baselineCell(measured: MeasuredRow | undefined): string {
     : `${measured.baselines.length} baseline(s): ${named.join(', ')}`;
 }
 
+/** The project's pack lockfile against the library, or undefined when it declares none. */
+function projectPacksOf(
+  context: CliContext,
+  manifestPath: string,
+  manifest: PortfolioManifest,
+  project: PortfolioProject,
+  diagnostics: CliDiagnostic[],
+): ProjectPacks | undefined {
+  if (project.packs === undefined) return undefined;
+  const lockfile = portfolioPathOf(manifestPath, project.packs);
+  const lockText = readCommitted(context, lockfile);
+  if (lockText === undefined) {
+    diagnostics.push(
+      cliError({
+        code: CLI_DIAGNOSTIC_CODES.portfolioPacksStale,
+        message: `${project.id}: cannot read the pack lockfile "${lockfile}".`,
+        path: [lockfile],
+        hint: `Run \`aid pack resolve ${project.base} --packs <name@version> --out <composed> --lock ${lockfile}\`.`,
+      }),
+    );
+    return { lockfile, state: 'unreadable', packs: [], inherits: [] };
+  }
+  const parsed = parsePackLock(lockText, lockfile);
+  if (parsed.lock === undefined) {
+    diagnostics.push(...parsed.diagnostics);
+    return { lockfile, state: 'invalid', packs: [], inherits: [] };
+  }
+  const library = portfolioPathOf(manifestPath, manifest.packLibrary ?? 'packs');
+  const check = checkPackLock(parsed.lock, lockfile, absolutePath(context.cwd, library));
+  diagnostics.push(...check.diagnostics);
+  return {
+    lockfile,
+    state: check.state,
+    packs: check.packs.map((pack) => ({
+      name: pack.name,
+      packVersion: pack.packVersion,
+      state: pack.state,
+      ...(pack.libraryVersion === undefined ? {} : { libraryVersion: pack.libraryVersion }),
+      inherits: pack.inherits,
+    })),
+    inherits: check.inherits,
+  };
+}
+
 /** One row of the cross-project portfolio report. */
 function portfolioRow(
   context: CliContext,
@@ -257,6 +319,7 @@ function portfolioRow(
   overlayPath: string,
   artifacts: ReadonlyMap<string, DeploymentReport> | undefined,
   artifactRoot: string | undefined,
+  projectPacks: ProjectPacks | undefined,
   diagnostics: CliDiagnostic[],
 ): PortfolioRow {
   const projectBase = portfolioPathOf(manifestPath, project.base);
@@ -317,6 +380,26 @@ function portfolioRow(
     );
   }
 
+  if (
+    projectPacks !== undefined &&
+    project.lifecycle !== 'retired' &&
+    projectPacks.state !== 'current'
+  ) {
+    policyCodes.push(CLI_DIAGNOSTIC_CODES.portfolioPacksStale);
+    policyDiagnostics.push(
+      cliError({
+        code: CLI_DIAGNOSTIC_CODES.portfolioPacksStale,
+        message: `${project.id}/${row.customer}: pack lockfile "${projectPacks.lockfile}" is ${projectPacks.state}${
+          projectPacks.inherits.length === 0
+            ? ''
+            : ` and would inherit ${projectPacks.inherits.join(', ')}`
+        }.`,
+        path: [projectPacks.lockfile],
+        hint: 'Run `aid pack check` for the affected packs, then upgrade deliberately and re-resolve.',
+      }),
+    );
+  }
+
   const measured =
     row.customer === '-'
       ? undefined
@@ -344,6 +427,7 @@ function portfolioRow(
     measured,
     resolvedPath: resolved.resolvedPath,
     resolvedState,
+    packs: projectPacks,
   };
 }
 
@@ -387,6 +471,7 @@ function portfolioFleet(context: CliContext, requestedPath: string): CommandOutc
       : portfolioPathOf(manifestPath, manifest.artifacts);
 
   for (const project of manifest.projects) {
+    const projectPacks = projectPacksOf(context, manifestPath, manifest, project, diagnostics);
     let artifacts: Map<string, DeploymentReport> | undefined;
     if (artifactRoot !== undefined) {
       const report = readFleetReport(absolutePath(context.cwd, `${artifactRoot}/${project.id}`));
@@ -404,6 +489,7 @@ function portfolioFleet(context: CliContext, requestedPath: string): CommandOutc
           overlayPath,
           artifacts,
           artifactRoot === undefined ? undefined : `${artifactRoot}/${project.id}`,
+          projectPacks,
           diagnostics,
         ),
       );
@@ -428,6 +514,7 @@ function portfolioFleet(context: CliContext, requestedPath: string): CommandOutc
 
   const showMeasured = artifactRoot !== undefined;
   const showOwners = rows.some((row) => row.owner !== '-');
+  const showPacks = rows.some((row) => row.packs !== undefined);
   const header = [
     'project',
     'customer',
@@ -435,6 +522,7 @@ function portfolioFleet(context: CliContext, requestedPath: string): CommandOutc
     ...(showOwners ? ['owner'] : []),
     'criticality',
     'lifecycle',
+    ...(showPacks ? ['packs'] : []),
     ...(showMeasured ? ['cost', 'p95', 'errors', 'evals'] : []),
     'status',
   ];
@@ -445,6 +533,7 @@ function portfolioFleet(context: CliContext, requestedPath: string): CommandOutc
     ...(showOwners ? [row.owner] : []),
     row.criticality,
     row.lifecycle,
+    ...(showPacks ? [row.packs?.state ?? '-'] : []),
     ...(showMeasured
       ? [
           row.measured?.costUsd === undefined ? '-' : usd(row.measured.costUsd, 6),
@@ -514,6 +603,7 @@ function portfolioFleet(context: CliContext, requestedPath: string): CommandOutc
           path: row.resolvedPath,
           state: row.resolvedState,
         },
+        packs: row.packs ?? null,
         measured: row.measured ?? null,
       })),
     },

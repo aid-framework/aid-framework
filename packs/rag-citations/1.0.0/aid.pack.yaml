@@ -1,0 +1,6 @@
+version: 1
+name: rag-citations
+packVersion: 1.0.0
+description: A local-document retriever with hybrid search, lexical reranking and citation traits.
+minSpecVersion: "0.38"
+fragment: fragment.yaml

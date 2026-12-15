@@ -1,0 +1,25 @@
+types:
+  PackApprovalDecision:
+    kind: struct
+    fields:
+      item:
+        type: string
+        required: true
+      approved:
+        type: boolean
+        required: true
+tools:
+  pack_request_approval:
+    description: Ask a named human to approve a side effect before it runs.
+    input: PackApprovalDecision
+    output: PackApprovalDecision
+    handler:
+      kind: business
+      symbol: request_approval
+    sideEffects: read
+    requiresConfirmation: true
+state:
+  kind: postgres
+  urlEnv: AID_STATE_DATABASE_URL
+  ttlHours: 24
+  signingKeyEnv: AID_STATE_SIGNING_KEY
