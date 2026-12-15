@@ -278,6 +278,10 @@ export const UNCOVERED_JOBS = new Map([
     'conformance',
     'runs the Python and TypeScript conformance suites into two verdict files and then compares them, so no single step stands in for it',
   ],
+  [
+    'skill-scan',
+    'runs NVIDIA SkillSpector at a pinned external checkout, which needs the workflow checkout, Python and network access rather than a local repository step',
+  ],
 ]);
 
 /**
