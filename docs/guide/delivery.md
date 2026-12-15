@@ -48,6 +48,12 @@ validate above is a formality and not a leap of faith. Pick `standard` when the 
 opinion about where the data sits; pick `enterprise` when the contract has a residency clause,
 because the profile is what makes the region pin and the audit sink non-optional.
 
+The template also scaffolds the engagement kit beside the spec: one customer overlay under
+`customers/`, a `DELIVERY.md` runbook with each stage's exit evidence, an `OWNERSHIP.md` RACI
+and contact file, and an `artifacts/README.md` explaining where `aid report` reads per-customer
+traces and baselines. Those files are copied once and never replaced by `aid init --force`,
+like the README: they are the delivery team's working documents.
+
 ## 2. Decide what a customer may change
 
 The base names the paths a customer is allowed to decide, and the bounds each one is held to.

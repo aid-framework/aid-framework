@@ -77,6 +77,34 @@ describe('aid init --template', () => {
     }
   });
 
+  it('ships the engagement kit alongside the spec and overlay', () => {
+    for (const name of TEMPLATE_NAMES) {
+      const made = scratch();
+      expect(aid(made, ['init', '.', '--template', name]).code).toBe(0);
+
+      for (const file of ['DELIVERY.md', 'OWNERSHIP.md', 'artifacts/README.md']) {
+        expect(made.exists(file), `${name} is missing ${file}`).toBe(true);
+      }
+      const runbook = made.read('DELIVERY.md');
+      expect(runbook).toContain('## Lifecycle and exit evidence');
+      expect(runbook).toContain('aid review app/app.spec.yaml');
+      expect(runbook).toContain('customers/');
+      expect(made.read('OWNERSHIP.md')).toContain('## RACI');
+      expect(made.read('artifacts/README.md')).toContain('aid report artifacts');
+    }
+  });
+
+  it('keeps the engagement kit when a template is re-scaffolded with --force', () => {
+    const made = scratch();
+    aid(made, ['init', '.', '--template', 'support-copilot']);
+    const runbook = made.read('DELIVERY.md');
+    const ownership = made.read('OWNERSHIP.md');
+
+    expect(aid(made, ['init', '.', '--template', 'enterprise-approvals', '--force']).code).toBe(0);
+    expect(made.read('DELIVERY.md')).toBe(runbook);
+    expect(made.read('OWNERSHIP.md')).toBe(ownership);
+  });
+
   it('documents an overlay the gate accepts, with `base` relative to the overlay', () => {
     const made = scratch();
     expect(aid(made, ['init', '.', '--template', 'support-copilot']).code).toBe(0);
