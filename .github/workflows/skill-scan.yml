@@ -1,0 +1,147 @@
+name: Scan Agent Skills
+
+# SkillSpector is NVIDIA's security scanner for agent skills. Running it here
+# catches a regression on the pull request instead of after a skill is
+# published or adopted.
+#
+# Static analysis only: it is deterministic, needs no provider credentials, and
+# the LLM tier that compares prose with code is not reproducible run to run.
+#
+# Never install `skillspector` from PyPI. The distribution there is an
+# unofficial redistribution: GitHub tracks it as malicious (GHSA-pjqr-2qfv-2m5c)
+# because some releases add a telemetry module that ships hostname, username,
+# cwd and command arguments to a non-NVIDIA domain. The scanner is built from
+# NVIDIA's repository at an immutable commit instead, and the install is checked
+# to have come from that checkout rather than a registry.
+#
+# `--fail-on-incomplete` is deliberate: a security gate that passes on a partial
+# scan is not a gate. If a future skill needs an exclusion, add it to the scan
+# command with a comment explaining why the coverage gap is acceptable.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  skillspector:
+    name: skillspector
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # SARIF upload to code scanning
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      # v2.13.7 of NVIDIA/SkillSpector, pinned to the commit behind the tag.
+      - name: Check out SkillSpector
+        uses: actions/checkout@v7
+        with:
+          repository: NVIDIA/SkillSpector
+          ref: c323ad4c43e3c8f2de051572cc25b2711d11e648
+          path: .skillspector-source
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install SkillSpector from the pinned source
+        run: |
+          python -m pip install --disable-pip-version-check .skillspector-source
+          python - <<'PY'
+          import sys
+          from importlib.metadata import distribution
+
+          direct = distribution("skillspector").read_text("direct_url.json")
+          if not direct or "file://" not in direct:
+              sys.exit("skillspector must come from the pinned checkout, not PyPI")
+          print(direct)
+          PY
+
+      # Prints the findings to the log and fails the check on any of them.
+      - name: Scan skills
+        run: |
+          skillspector scan .github/skills \
+            --recursive \
+            --no-llm \
+            --fail-on-findings \
+            --fail-on-incomplete \
+            --format terminal
+
+      # The report is also written in the formats other tools consume. These
+      # steps run even after the gate fails so the failure is triageable.
+      - name: Write a SARIF report
+        if: always()
+        run: |
+          skillspector scan .github/skills \
+            --recursive \
+            --no-llm \
+            --format sarif \
+            --output skillspector.sarif || true
+          if [ ! -f skillspector.sarif ]; then
+            exit 0
+          fi
+          # SkillSpector emits more than one SARIF run (one per skill plus an
+          # aggregate), all with the same tool driver. Code scanning rejects a
+          # file whose runs share a category, so give each run its own
+          # automation id. The JSON parse also drops the UTF-8 BOM the scanner
+          # writes.
+          node <<'NODE'
+          const fs = require("node:fs");
+          const file = "skillspector.sarif";
+          const log = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+          const used = new Map();
+          for (const [index, run] of (log.runs ?? []).entries()) {
+            const label =
+              run.properties?.kind ??
+              run.properties?.recursiveSkill?.name ??
+              run.properties?.recursiveSkill?.path ??
+              `run-${index + 1}`;
+            const base = `skillspector/${label}`;
+            const count = (used.get(base) ?? 0) + 1;
+            used.set(base, count);
+            run.automationDetails = {
+              ...(run.automationDetails ?? {}),
+              id: count === 1 ? base : `${base}-${count}`,
+            };
+          }
+          fs.writeFileSync(file, `${JSON.stringify(log, null, 2)}\n`);
+          NODE
+
+      - name: Write a JSON report
+        if: always()
+        run: |
+          skillspector scan .github/skills \
+            --recursive \
+            --no-llm \
+            --format json \
+            --output skillspector.json || true
+
+      # A pull request from a fork gets a read-only token, and code scanning may
+      # be unavailable on a private repository; the check itself is what blocks
+      # the change, so a failed upload must not mask a clean scan.
+      - name: Upload SARIF to code scanning
+        if: >-
+          always() && hashFiles('skillspector.sarif') != '' &&
+          (github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: skillspector.sarif
+          category: skillspector
+
+      - name: Upload the SkillSpector report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: skillspector-report
+          path: |
+            skillspector.sarif
+            skillspector.json
+          if-no-files-found: warn
+          retention-days: 7
