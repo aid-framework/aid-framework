@@ -627,6 +627,158 @@ export function templateReadme(name: TemplateName, projectName: string): string 
     : enterpriseApprovalsReadme(projectName);
 }
 
+/**
+ * The engagement runbook a template scaffolds beside the README.
+ *
+ * The README explains what the project is; this file is the order to work in for a
+ * delivery engineer. It states the exit evidence for each stage and points at the commands
+ * and documents that implement it, so the method survives the person who set the project
+ * up. It is copied once and is yours to edit -- `aid init` never replaces it.
+ */
+function deliveryRunbook(name: TemplateName, specPath: string, customerOverlay: string): string {
+  const profile = name === 'enterprise-approvals' ? 'enterprise' : 'standard';
+  const resolved = customerOverlay.replace(/\.yaml$/, '.spec.yaml');
+  const profileLine =
+    profile === 'enterprise'
+      ? 'Every deployment is held to the enterprise controls the profile gate enforces; `aid review` tells you which ones a person still has to confirm.'
+      : 'The standard profile keeps managed defaults. Add controls (identity, audit, private networking) when the customer contract needs them, or promote the base to `enterprise`.';
+
+  return [
+    '# Delivery runbook',
+    '',
+    'This project was scaffolded from the `' + name + '` template. It is the base half of the',
+    'multi-customer workflow: one base spec (`' + specPath + '`), one small overlay per customer,',
+    'and a resolved spec committed beside each overlay.',
+    '',
+    '## Lifecycle and exit evidence',
+    '',
+    '| Stage | Do this | Evidence that lets you leave the stage |',
+    '| --- | --- | --- |',
+    '| 0. Frame | Name the profile, the owner and the customer overlay. | The profile is `' +
+      profile +
+      '`. ' +
+      profileLine +
+      ' |',
+    '| 1. Baseline | `aid validate`, `aid gen`, `aid review ' +
+      specPath +
+      '`. | The spec passes every gate and the review pack separates proved controls from declared ones. |',
+    '| 2. Harden | Add the domain prompts, tools, guardrails and evals; run `aid guard` and `aid eval --baseline`. | A CI-gated eval with a baseline and a recorded result. |',
+    '| 3. Package | Declare deployments and images, then run `aid infra gen`. | The committed infra plan and generated workflows; `aid validate` stays green. |',
+    '| 4. Launch | Resolve and check the customer overlay, then run `aid fleet` and `aid review` on the resolved spec. | `aid resolve ' +
+      customerOverlay +
+      ' --out ' +
+      resolved +
+      '` and `aid resolve ' +
+      customerOverlay +
+      ' --check` both pass. |',
+    '| 5. Operate | Download deployment traces and baselines into `artifacts/`; run `aid report artifacts --budget <usd>`; use the improvement loop for changes. | A measured report, a curated dataset, a baseline comparison and a recorded approval for every promotion. |',
+    '',
+    'A green `aid validate` is not an approval. Stage 4 is where a person confirms the',
+    'declarations the build cannot check: identity, network, audit and the named approvers.',
+    'Use `aid review` as the agenda for that conversation.',
+    '',
+    '## The first customer',
+    '',
+    '`' + customerOverlay + '` is the worked example. It moves only paths the base lists under',
+    '`overridable`; copy it for the next customer, change `customer` and the paths that differ,',
+    'then resolve and commit the result. If a customer needs a path the base did not open, edit',
+    'the base in a reviewed change rather than adding a private override.',
+    '',
+    '## Who owns what',
+    '',
+    '`OWNERSHIP.md` records the people behind the labels. The base spec names the accountable',
+    'team (`project.owner`, and on enterprise documents the agent and pipeline owners); the',
+    'build can check that a label is present, never that the person is reachable.',
+    '',
+    'When an incident starts, follow the first-fifteen-minutes guide in the AID documentation',
+    '(`docs/guide/incident-response.md`) and preserve the trace sink and resolved spec before',
+    'changing anything.',
+    '',
+    '## Read next',
+    '',
+    '- `OWNERSHIP.md` - the RACI and contact placeholders for this engagement.',
+    '- `artifacts/README.md` - where the per-customer report inputs belong.',
+    '- `aid review ' + specPath + '` - the readiness pack for a reviewer.',
+    '',
+  ].join('\n');
+}
+
+/**
+ * The human side of the ownership labels: who is accountable, responsible, consulted and
+ * informed for each artifact. The spec labels gate and report; this file is what a person
+ * fills in so a review or an incident has a name to call.
+ */
+function ownershipFile(name: TemplateName): string {
+  const declaredOwner =
+    name === 'enterprise-approvals'
+      ? "`platform-claims` is the accountable team declared in the base spec. Replace it with the customer's real team before launch."
+      : 'The standard template does not require `project.owner`. Add it to the base spec when a team is accountable, then update this file.';
+
+  return [
+    '# Ownership',
+    '',
+    declaredOwner,
+    '',
+    '## Service owner',
+    '',
+    '| Question | Answer |',
+    '| --- | --- |',
+    '| Accountable team (the label in the spec) |  |',
+    '| Delivery lead |  |',
+    '| On-call rotation / escalation |  |',
+    '| Customer business owner |  |',
+    '| Customer security / platform contact |  |',
+    '| Data classification approved by |  |',
+    '',
+    '## RACI',
+    '',
+    '`A` = accountable, `R` = responsible, `C` = consulted, `I` = informed.',
+    '',
+    '| Artifact | Platform owner | Delivery engineer | Customer |',
+    '| --- | --- | --- | --- |',
+    '| Base spec (`app/app.spec.yaml`) | A/R | C | I |',
+    '| Customer overlay and resolved spec | C | A/R | I |',
+    '| `app/business/` | I | A/R | C |',
+    '| `app/generated/` | A/R | I | I |',
+    '| Evals and datasets | C | A/R | I |',
+    '| Promotion approval | C | R | A |',
+    '| Identity, network, approvals, data | C | C | A/R |',
+    '| Runbook and on-call | C | R | A |',
+    '',
+    '## Handover checklist',
+    '',
+    '- [ ] The customer knows where the base spec, overlays and resolved specs live.',
+    '- [ ] The customer can run `aid validate`, `aid resolve --check` and `aid review` in CI.',
+    '- [ ] The customer owns the identity provider, network and audit sink the spec names.',
+    '- [ ] The approval record for the current production version is committed and signed off.',
+    '- [ ] The on-call escalation path and the incident-response guide are agreed.',
+    '',
+  ].join('\n');
+}
+
+/** Where a delivery lead drops downloaded traces and baselines for `aid report`. */
+function artifactsReadme(): string {
+  return [
+    '# Report artifacts',
+    '',
+    '`aid report artifacts` reads one subdirectory per deployment. Each subdirectory holds',
+    'the `*.jsonl` trace files that deployment wrote and any `*.baseline.json` files its',
+    'evals recorded. Nothing here is uploaded or joined to the repository; this directory is',
+    'just a place to collect CI downloads before an account review.',
+    '',
+    'Create one directory per customer when you have artifacts to compare:',
+    '',
+    '```text',
+    'artifacts/<customer>/...*.jsonl',
+    'artifacts/<customer>/...*.baseline.json',
+    '```',
+    '',
+    'A deployment with no files shows a dash rather than zero, because "nothing was',
+    'measured" and "measured zero" are different answers.',
+    '',
+  ].join('\n');
+}
+
 /** A file a template scaffolds beside the spec, as a project-relative POSIX path. */
 export interface TemplateFile {
   readonly path: string;
@@ -680,6 +832,12 @@ export function templateFiles(name: TemplateName, specPath: string): readonly Te
         ];
   const files: TemplateFile[] = [
     { path: `customers/${customer}.yaml`, text: `${overlay.join('\n')}\n` },
+    {
+      path: 'DELIVERY.md',
+      text: deliveryRunbook(name, specPath, `customers/${customer}.yaml`),
+    },
+    { path: 'OWNERSHIP.md', text: ownershipFile(name) },
+    { path: 'artifacts/README.md', text: artifactsReadme() },
   ];
   if (name === 'enterprise-approvals') {
     // `app/` and `app/business/` are never written by `aid gen`, so the template ships the
