@@ -221,7 +221,39 @@ async function waitForDiagrams(page, theme) {
 }
 
 /**
- * Checks that every Mermaid block rendered an SVG rather than staying raw code.
+ * Runs axe on the current page state and records blocking and advisory violations.
+ *
+ * @param {import('playwright').Page} page
+ * @param {string} label
+ * @param {string} theme
+ */
+async function auditPage(page, label, theme) {
+  const { violations } = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+  let blocking = 0;
+  for (const violation of violations) {
+    const nodes = violation.nodes
+      .slice(0, 3)
+      .map((node) => describeNode(node))
+      .join(' | ');
+    const line = `${label} [${theme}] ${violation.id} (${violation.impact}, ${violation.nodes.length}x): ${violation.help} — ${nodes}`;
+
+    if (violation.impact === 'serious' || violation.impact === 'critical') {
+      blocking += 1;
+      failures.push(line);
+      console.error(`[browser-a11y] FAIL ${line}`);
+    } else {
+      advisories.push(line);
+    }
+  }
+
+  console.log(
+    `[browser-a11y] ${label} [${theme}]: ${blocking} blocking, ${violations.length - blocking} advisory`,
+  );
+}
+
+/**
+ * Checks that every Mermaid block rendered at its natural size with zoom controls rather
+ * than staying raw code or being shrunk into the prose column.
  *
  * @param {import('playwright').Page} page
  * @param {string} label
@@ -229,16 +261,52 @@ async function waitForDiagrams(page, theme) {
  */
 async function checkDiagrams(page, label, theme) {
   const diagrams = await page.evaluate(() =>
-    [...document.querySelectorAll('.vp-doc div.language-mermaid')].map((block) => ({
-      state: block.getAttribute('data-aid-mermaid-state'),
-      svg: block.querySelector('.aid-mermaid__diagram svg') !== null,
-      sourceVisible: block.querySelector(':scope > pre')?.checkVisibility() ?? false,
-    })),
+    [...document.querySelectorAll('.vp-doc div.language-mermaid')].map((block) => {
+      const svg = block.querySelector('.aid-mermaid__diagram svg');
+      const viewport = block.querySelector('.aid-mermaid__diagram');
+      const viewBox = (svg?.getAttribute('viewBox') ?? '')
+        .trim()
+        .split(/[\s,]+/)
+        .map(Number);
+      const rect = svg?.getBoundingClientRect();
+      const viewportRect = viewport?.getBoundingClientRect();
+      return {
+        state: block.getAttribute('data-aid-mermaid-state'),
+        waiting: block.classList.contains('aid-mermaid--waiting'),
+        busy: block.getAttribute('aria-busy'),
+        overflow: getComputedStyle(block).overflow,
+        svg: svg !== null,
+        sourceVisible: block.querySelector(':scope > pre')?.checkVisibility() ?? false,
+        naturalWidth: viewBox.length === 4 && viewBox[2] > 0 ? viewBox[2] : 0,
+        naturalHeight: viewBox.length === 4 && viewBox[3] > 0 ? viewBox[3] : 0,
+        width: rect?.width ?? 0,
+        height: rect?.height ?? 0,
+        controls: block.querySelectorAll('.aid-mermaid__toolbar button').length,
+        zoom: block.querySelector('.aid-mermaid__zoom')?.textContent?.trim() ?? '',
+        overflows:
+          viewportRect !== undefined && rect !== undefined
+            ? rect.width > viewportRect.width + 1
+            : false,
+        scrollable: viewport !== null && viewport.scrollWidth > viewport.clientWidth + 1,
+      };
+    }),
   );
   for (const [index, diagram] of diagrams.entries()) {
     check(
-      diagram.state === 'rendered' && diagram.svg && !diagram.sourceVisible,
-      `${label} [${theme}] renders Mermaid diagram ${index + 1}`,
+      diagram.state === 'rendered' &&
+        diagram.svg &&
+        !diagram.waiting &&
+        diagram.busy === null &&
+        diagram.overflow === 'visible' &&
+        !diagram.sourceVisible &&
+        diagram.naturalWidth > 0 &&
+        diagram.naturalHeight > 0 &&
+        Math.abs(diagram.width - diagram.naturalWidth) <= 1 &&
+        Math.abs(diagram.height - diagram.naturalHeight) <= 1 &&
+        diagram.controls === 4 &&
+        diagram.zoom === '100%' &&
+        (!diagram.overflows || diagram.scrollable),
+      `${label} [${theme}] renders Mermaid diagram ${index + 1} at natural size with zoom controls`,
       JSON.stringify(diagram),
     );
   }
@@ -408,6 +476,824 @@ async function keyboardChecks(origin, page) {
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
+/**
+ * Drives the Mermaid zoom controls and fullscreen viewer on the widest diagram in both
+ * themes, including keyboard shortcuts, panning, focus trapping and axe inside the dialog.
+ *
+ * @param {string} origin
+ * @param {import('playwright').Page} page
+ */
+async function diagramViewerChecks(origin, page) {
+  const label = 'guide/improvement-loop.html';
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await open(origin, page, `${BASE}guide/improvement-loop`);
+
+  for (const theme of ['light', 'dark']) {
+    await setTheme(page, theme);
+    await waitForDiagrams(page, theme);
+    const block = page.locator('.vp-doc div.language-mermaid').first();
+    const blockOutput = block.locator('.aid-mermaid__zoom');
+    const blockSvgWidth = () =>
+      block
+        .locator('.aid-mermaid__diagram svg')
+        .evaluate((svg) => svg.getBoundingClientRect().width);
+    const naturalWidth = await block.locator('.aid-mermaid__diagram svg').evaluate((svg) => {
+      const parts = (svg.getAttribute('viewBox') ?? '')
+        .trim()
+        .split(/[\s,]+/)
+        .map(Number);
+      return parts.length === 4 ? parts[2] : 0;
+    });
+
+    const initialZoom = (await blockOutput.textContent())?.trim() ?? '';
+    check(initialZoom === '100%', `${label} [${theme}] inline diagram starts at 100%`, initialZoom);
+
+    await block.getByRole('button', { name: 'Zoom in diagram' }).click();
+    const zoomedWidth = await blockSvgWidth();
+    const zoomedText = (await blockOutput.textContent())?.trim() ?? '';
+    check(
+      zoomedText === '125%' && zoomedWidth > naturalWidth * 1.2,
+      `${label} [${theme}] inline zoom in scales the diagram`,
+      JSON.stringify({ zoomedText, naturalWidth, zoomedWidth }),
+    );
+
+    await block.getByRole('button', { name: 'Reset zoom to 100%' }).click();
+    const resetWidth = await blockSvgWidth();
+    const resetText = (await blockOutput.textContent())?.trim() ?? '';
+    check(
+      resetText === '100%' && Math.abs(resetWidth - naturalWidth) < 1,
+      `${label} [${theme}] inline reset restores natural size`,
+      JSON.stringify({ resetText, naturalWidth, resetWidth }),
+    );
+
+    await block.getByRole('button', { name: 'Zoom out diagram' }).click();
+    const reducedWidth = await blockSvgWidth();
+    const reducedText = (await blockOutput.textContent())?.trim() ?? '';
+    check(
+      reducedText === '80%' && reducedWidth < naturalWidth * 0.85,
+      `${label} [${theme}] inline zoom out scales the diagram down`,
+      JSON.stringify({ reducedText, naturalWidth, reducedWidth }),
+    );
+    await block.getByRole('button', { name: 'Reset zoom to 100%' }).click();
+
+    await block.getByRole('button', { name: 'Zoom in diagram' }).focus();
+    for (let index = 0; index < 12; index += 1) await page.keyboard.press('Enter');
+    const inlineLimit = await page.evaluate(() => {
+      const active = document.activeElement;
+      const wrapper = document.querySelector('.vp-doc div.language-mermaid');
+      return {
+        zoom: wrapper?.querySelector('.aid-mermaid__zoom')?.textContent?.trim() ?? '',
+        activeLabel: active instanceof HTMLElement ? active.getAttribute('aria-label') : null,
+        ariaDisabled: active instanceof HTMLElement ? active.getAttribute('aria-disabled') : null,
+      };
+    });
+    check(
+      inlineLimit.zoom === '400%' &&
+        inlineLimit.activeLabel === 'Zoom in diagram' &&
+        inlineLimit.ariaDisabled === 'true',
+      `${label} [${theme}] inline zoom limit keeps focus on the zoom button`,
+      JSON.stringify(inlineLimit),
+    );
+    await page.keyboard.press('Tab');
+    const afterLimitTab = await page.evaluate(() => {
+      const active = document.activeElement;
+      return active instanceof HTMLElement ? active.getAttribute('aria-label') : null;
+    });
+    check(
+      afterLimitTab === 'Reset zoom to 100%',
+      `${label} [${theme}] Tab leaves a limit-disabled inline zoom button normally`,
+      String(afterLimitTab),
+    );
+    await block.getByRole('button', { name: 'Reset zoom to 100%' }).click();
+
+    await block.getByRole('button', { name: 'Zoom out diagram' }).focus();
+    for (let index = 0; index < 16; index += 1) await page.keyboard.press('Enter');
+    const inlineMinimum = await page.evaluate(() => {
+      const active = document.activeElement;
+      const wrapper = document.querySelector('.vp-doc div.language-mermaid');
+      return {
+        zoom: wrapper?.querySelector('.aid-mermaid__zoom')?.textContent?.trim() ?? '',
+        activeLabel: active instanceof HTMLElement ? active.getAttribute('aria-label') : null,
+        ariaDisabled: active instanceof HTMLElement ? active.getAttribute('aria-disabled') : null,
+      };
+    });
+    check(
+      inlineMinimum.zoom === '5%' &&
+        inlineMinimum.activeLabel === 'Zoom out diagram' &&
+        inlineMinimum.ariaDisabled === 'true',
+      `${label} [${theme}] inline minimum zoom clamps at 5% and keeps focus`,
+      JSON.stringify(inlineMinimum),
+    );
+    await block.getByRole('button', { name: 'Reset zoom to 100%' }).click();
+
+    const inlineScrollBefore = await block.locator('.aid-mermaid__diagram').evaluate((viewport) => {
+      viewport.scrollLeft = 200;
+      return viewport.scrollLeft;
+    });
+
+    const svgId = await block.locator('.aid-mermaid__diagram svg').getAttribute('id');
+    await block.getByRole('button', { name: 'Expand diagram' }).click();
+    const dialog = page.locator('dialog.aid-mermaid-viewer');
+    await page.waitForSelector('dialog.aid-mermaid-viewer[open]');
+
+    const opened = await page.evaluate((expectedId) => {
+      const dialog = document.querySelector('dialog.aid-mermaid-viewer');
+      if (!(dialog instanceof HTMLDialogElement)) return null;
+      const title = document.getElementById(dialog.getAttribute('aria-labelledby') ?? '');
+      const active = document.activeElement;
+      return {
+        open: dialog.open,
+        modal: dialog.matches(':modal'),
+        title: title?.textContent?.trim() ?? '',
+        focusInside: dialog.contains(active),
+        activeLabel: active instanceof HTMLElement ? active.getAttribute('aria-label') : null,
+        svgInDialog: dialog.querySelectorAll('.aid-mermaid__stage svg').length,
+        inlineSvg: document.querySelectorAll('.vp-doc .aid-mermaid__diagram svg').length,
+        matchingSvgIds: [...document.querySelectorAll('svg')].filter((svg) => svg.id === expectedId)
+          .length,
+      };
+    }, svgId);
+    check(
+      opened?.open &&
+        opened.modal &&
+        opened.title === 'Diagram viewer' &&
+        opened.focusInside &&
+        opened.activeLabel === 'Diagram canvas',
+      `${label} [${theme}] Expand opens the modal Diagram viewer and focuses its canvas`,
+      JSON.stringify(opened),
+    );
+    check(
+      opened?.svgInDialog === 1 && opened.inlineSvg === 0 && opened.matchingSvgIds === 1,
+      `${label} [${theme}] fullscreen viewer moves the SVG without duplicating ids`,
+      JSON.stringify(opened),
+    );
+
+    await auditPage(page, `${label} diagram viewer`, theme);
+
+    const dialogOutput = dialog.locator('.aid-mermaid__zoom');
+    const dialogSvgWidth = () =>
+      dialog
+        .locator('.aid-mermaid__stage svg')
+        .evaluate((svg) => svg.getBoundingClientRect().width);
+    const openZoom = (await dialogOutput.textContent())?.trim() ?? '';
+    const openWidth = await dialogSvgWidth();
+    check(
+      openZoom === '100%' && Math.abs(openWidth - naturalWidth) < 1,
+      `${label} [${theme}] fullscreen viewer opens at readable size`,
+      JSON.stringify({ openZoom, naturalWidth, openWidth }),
+    );
+
+    await dialog.getByRole('button', { name: 'Zoom in diagram' }).click();
+    const dialogZoomedText = (await dialogOutput.textContent())?.trim() ?? '';
+    const dialogZoomedWidth = await dialogSvgWidth();
+    check(
+      dialogZoomedText === '125%' && dialogZoomedWidth > naturalWidth * 1.2,
+      `${label} [${theme}] fullscreen zoom button scales the diagram`,
+      JSON.stringify({ dialogZoomedText, naturalWidth, dialogZoomedWidth }),
+    );
+
+    await dialog.getByRole('button', { name: 'Fit diagram to view' }).click();
+    const fitState = await page.evaluate(() => {
+      const dialog = document.querySelector('dialog.aid-mermaid-viewer');
+      const canvas = dialog?.querySelector('.aid-mermaid-viewer__canvas');
+      const svg = dialog?.querySelector('.aid-mermaid__stage svg');
+      const stage = svg?.closest('.aid-mermaid__stage');
+      if (!(canvas instanceof HTMLElement) || !(svg instanceof SVGSVGElement)) return null;
+      const rect = svg.getBoundingClientRect();
+      const viewBox = (svg.getAttribute('viewBox') ?? '')
+        .trim()
+        .split(/[\s,]+/)
+        .map(Number);
+      const padding = (style, left, right) =>
+        (Number.parseFloat(style?.[left] ?? '') || 0) +
+        (Number.parseFloat(style?.[right] ?? '') || 0);
+      const canvasStyle = getComputedStyle(canvas);
+      const stageStyle = stage === null ? null : getComputedStyle(stage);
+      const availableWidth = Math.max(
+        1,
+        canvas.clientWidth -
+          padding(canvasStyle, 'paddingLeft', 'paddingRight') -
+          padding(stageStyle, 'paddingLeft', 'paddingRight'),
+      );
+      const availableHeight = Math.max(
+        1,
+        canvas.clientHeight -
+          padding(canvasStyle, 'paddingTop', 'paddingBottom') -
+          padding(stageStyle, 'paddingTop', 'paddingBottom'),
+      );
+      const naturalWidth = viewBox.length === 4 ? viewBox[2] : 0;
+      const naturalHeight = viewBox.length === 4 ? viewBox[3] : 0;
+      const expected =
+        naturalWidth > 0 && naturalHeight > 0
+          ? Math.min(1, availableWidth / naturalWidth, availableHeight / naturalHeight)
+          : 0;
+      return {
+        zoom: dialog?.querySelector('.aid-mermaid__zoom')?.textContent?.trim() ?? '',
+        expectedZoom: `${Math.round(expected * 100)}%`,
+        expectedWidth: naturalWidth * expected,
+        canvasWidth: canvas.clientWidth,
+        canvasHeight: canvas.clientHeight,
+        scrollWidth: canvas.scrollWidth,
+        scrollHeight: canvas.scrollHeight,
+        svgWidth: rect.width,
+        svgHeight: rect.height,
+      };
+    });
+    check(
+      fitState !== null &&
+        fitState.zoom === fitState.expectedZoom &&
+        Math.abs(fitState.svgWidth - fitState.expectedWidth) <= 1 &&
+        fitState.svgWidth <= fitState.canvasWidth &&
+        fitState.svgHeight <= fitState.canvasHeight &&
+        fitState.scrollWidth <= fitState.canvasWidth + 1 &&
+        fitState.scrollHeight <= fitState.canvasHeight + 1,
+      `${label} [${theme}] Fit shows the whole diagram at its computed fit scale`,
+      JSON.stringify(fitState),
+    );
+
+    await dialog.getByRole('button', { name: 'Reset zoom to 100%' }).click();
+    const dialogResetText = (await dialogOutput.textContent())?.trim() ?? '';
+    const dialogResetWidth = await dialogSvgWidth();
+    check(
+      dialogResetText === '100%' && Math.abs(dialogResetWidth - naturalWidth) < 1,
+      `${label} [${theme}] fullscreen reset restores natural size`,
+      JSON.stringify({ dialogResetText, naturalWidth, dialogResetWidth }),
+    );
+
+    await dialog.getByRole('button', { name: 'Zoom in diagram' }).focus();
+    for (let index = 0; index < 12; index += 1) await page.keyboard.press('Enter');
+    const modalLimit = await page.evaluate(() => {
+      const dialog = document.querySelector('dialog.aid-mermaid-viewer');
+      const active = document.activeElement;
+      return {
+        zoom: dialog?.querySelector('.aid-mermaid__zoom')?.textContent?.trim() ?? '',
+        activeLabel: active instanceof HTMLElement ? active.getAttribute('aria-label') : null,
+        ariaDisabled: active instanceof HTMLElement ? active.getAttribute('aria-disabled') : null,
+      };
+    });
+    check(
+      modalLimit.zoom === '400%' &&
+        modalLimit.activeLabel === 'Zoom in diagram' &&
+        modalLimit.ariaDisabled === 'true',
+      `${label} [${theme}] fullscreen zoom limit keeps focus on the zoom button`,
+      JSON.stringify(modalLimit),
+    );
+    await dialog.getByRole('button', { name: 'Reset zoom to 100%' }).click();
+
+    const canvas = dialog.locator('.aid-mermaid-viewer__canvas');
+    await canvas.focus();
+    await page.keyboard.press('=');
+    const plusText = (await dialogOutput.textContent())?.trim() ?? '';
+    await page.keyboard.press('-');
+    await page.keyboard.press('-');
+    const minusText = (await dialogOutput.textContent())?.trim() ?? '';
+    await page.keyboard.press('0');
+    const zeroText = (await dialogOutput.textContent())?.trim() ?? '';
+    check(
+      plusText === '125%' && minusText === '80%' && zeroText === '100%',
+      `${label} [${theme}] keyboard shortcuts zoom and reset the viewer`,
+      JSON.stringify({ plusText, minusText, zeroText }),
+    );
+
+    await canvas.focus();
+    await page.keyboard.press(SEARCH_SHORTCUT);
+    await page.keyboard.press('/');
+    await page.waitForTimeout(100);
+    const shortcutState = await page.evaluate(() => {
+      const dialog = document.querySelector('dialog.aid-mermaid-viewer');
+      return {
+        open: dialog instanceof HTMLDialogElement && dialog.open,
+        searchMounted: document.querySelector('.VPLocalSearchBox') !== null,
+      };
+    });
+    check(
+      shortcutState.open && !shortcutState.searchMounted,
+      `${label} [${theme}] modal viewer keeps VitePress search shortcuts inactive`,
+      JSON.stringify(shortcutState),
+    );
+    await canvas.evaluate((element) => {
+      element.scrollLeft = 0;
+      element.scrollTop = 0;
+    });
+    await canvas.focus();
+    await page.keyboard.press('ArrowRight');
+    const arrowPanned = await canvas.evaluate((element) => element.scrollLeft);
+    check(arrowPanned > 0, `${label} [${theme}] arrow keys pan the diagram`, String(arrowPanned));
+
+    await canvas.evaluate((element) => {
+      element.scrollLeft = 0;
+      element.scrollTop = 0;
+    });
+    const box = await canvas.boundingBox();
+    if (box !== null) {
+      const startX = box.x + box.width - 120;
+      const startY = box.y + Math.min(box.height / 2, 180);
+      await page.mouse.move(startX, startY);
+      await page.mouse.down();
+      await page.mouse.move(startX - 200, startY, { steps: 5 });
+      await page.mouse.up();
+    }
+    const panned = await canvas.evaluate((element) => element.scrollLeft);
+    check(
+      Math.abs(panned - 200) <= 10,
+      `${label} [${theme}] dragging pans the zoomed diagram`,
+      String(panned),
+    );
+
+    await canvas.focus();
+    for (let index = 0; index < 20; index += 1) await page.keyboard.press('Tab');
+    const trapped = await page.evaluate(() => {
+      const dialog = document.querySelector('dialog.aid-mermaid-viewer');
+      return dialog instanceof HTMLDialogElement && dialog.contains(document.activeElement);
+    });
+    check(
+      trapped,
+      `${label} [${theme}] Tab stays inside the fullscreen diagram viewer`,
+      await readFocus(page),
+    );
+
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(
+      () => {
+        const dialog = document.querySelector('dialog.aid-mermaid-viewer');
+        return !(dialog instanceof HTMLDialogElement) || !dialog.open;
+      },
+      undefined,
+      { timeout: 5_000 },
+    );
+    const closed = await page.evaluate(() => {
+      const dialog = document.querySelector('dialog.aid-mermaid-viewer');
+      const active = document.activeElement;
+      return {
+        open: dialog instanceof HTMLDialogElement && dialog.open,
+        inlineSvg: document.querySelectorAll('.vp-doc .aid-mermaid__diagram svg').length,
+        dialogSvg: dialog?.querySelectorAll('.aid-mermaid__stage svg').length ?? 0,
+        focusOnExpand:
+          active instanceof HTMLElement && active.getAttribute('aria-label') === 'Expand diagram',
+        inlineScroll:
+          document.querySelector('.vp-doc div.language-mermaid .aid-mermaid__diagram')
+            ?.scrollLeft ?? -1,
+      };
+    });
+    check(
+      !closed.open &&
+        closed.inlineSvg === 1 &&
+        closed.dialogSvg === 0 &&
+        closed.focusOnExpand &&
+        Math.abs(closed.inlineScroll - inlineScrollBefore) <= 1,
+      `${label} [${theme}] Escape closes the viewer, restores the inline diagram, scroll and focus`,
+      JSON.stringify({ ...closed, inlineScrollBefore }),
+    );
+
+    if (theme === 'light') {
+      await block.getByRole('button', { name: 'Expand diagram' }).click();
+      await page.waitForSelector('dialog.aid-mermaid-viewer[open]');
+      await dialog.getByRole('button', { name: 'Close diagram viewer' }).click();
+      await page.waitForFunction(
+        () => {
+          const dialog = document.querySelector('dialog.aid-mermaid-viewer');
+          return !(dialog instanceof HTMLDialogElement) || !dialog.open;
+        },
+        undefined,
+        { timeout: 5_000 },
+      );
+      const closedByButton = await page.evaluate(() => {
+        const active = document.activeElement;
+        return (
+          active instanceof HTMLElement && active.getAttribute('aria-label') === 'Expand diagram'
+        );
+      });
+      check(
+        closedByButton,
+        `${label} [${theme}] Close button closes the viewer and returns focus`,
+        await readFocus(page),
+      );
+    }
+  }
+}
+
+/**
+ * Exercises several diagrams on one page: an empty fence, an invalid fence and a second
+ * valid diagram. This covers fallback states, per-diagram state isolation, the shared
+ * fullscreen viewer and closing it when the theme changes.
+ *
+ * @param {string} origin
+ * @param {import('playwright').BrowserContext} context
+ */
+async function diagramFixtureChecks(origin, context) {
+  const label = 'guide/improvement-loop.html fixture';
+  const page = await context.newPage();
+  try {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await open(origin, page, `${BASE}guide/improvement-loop`);
+    await setTheme(page, 'light');
+    await waitForDiagrams(page, 'light');
+
+    await page.evaluate(() => {
+      const doc = document.querySelector('.vp-doc');
+      if (doc === null) throw new Error('missing .vp-doc');
+      const add = (source) => {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'language-mermaid vp-adaptive-theme';
+        const lang = document.createElement('span');
+        lang.className = 'lang';
+        lang.textContent = 'mermaid';
+        const pre = document.createElement('pre');
+        const code = document.createElement('code');
+        code.textContent = source;
+        pre.append(code);
+        wrapper.append(lang, pre);
+        doc.append(wrapper);
+      };
+      add('flowchart LR\n  X[Start] --> Y[End]');
+      add('');
+      add('flowchart TD\n  A -->');
+    });
+
+    await setTheme(page, 'dark');
+    await waitForDiagrams(page, 'dark');
+
+    const fixture = await page.evaluate(() => {
+      const blocks = [...document.querySelectorAll('.vp-doc div.language-mermaid')];
+      return blocks.map((block) => {
+        const pre = block.querySelector(':scope > pre');
+        const notice = block.querySelector('.aid-mermaid__error');
+        const diagram = block.querySelector('.aid-mermaid__diagram');
+        return {
+          state: block.getAttribute('data-aid-mermaid-state'),
+          waiting: block.classList.contains('aid-mermaid--waiting'),
+          busy: block.getAttribute('aria-busy'),
+          sourceDisplay: pre === null ? null : getComputedStyle(pre).display,
+          notice: notice?.textContent?.trim() ?? '',
+          svg: block.querySelector('.aid-mermaid__diagram svg') !== null,
+          controls: block.querySelectorAll('.aid-mermaid__toolbar button').length,
+          diagramDisplay: diagram === null ? null : getComputedStyle(diagram).display,
+        };
+      });
+    });
+    check(
+      fixture.length === 4,
+      `${label} finds the docs diagram and three added fixtures`,
+      String(fixture.length),
+    );
+    check(
+      fixture[0]?.state === 'rendered' &&
+        fixture[1]?.state === 'rendered' &&
+        fixture[1]?.svg &&
+        fixture[1]?.controls === 4 &&
+        fixture[1]?.waiting === false &&
+        fixture[1]?.busy === null,
+      `${label} renders a second valid diagram with controls`,
+      JSON.stringify({ first: fixture[0], second: fixture[1] }),
+    );
+    check(
+      fixture[2]?.state === 'error' &&
+        fixture[2]?.waiting === false &&
+        fixture[2]?.busy === null &&
+        fixture[2]?.sourceDisplay === 'block' &&
+        fixture[2]?.diagramDisplay === null &&
+        fixture[2]?.notice.includes('no Mermaid source'),
+      `${label} reveals an empty Mermaid fence with a notice instead of a spinner`,
+      JSON.stringify(fixture[2]),
+    );
+    check(
+      fixture[3]?.state === 'error' &&
+        fixture[3]?.waiting === false &&
+        fixture[3]?.busy === null &&
+        fixture[3]?.sourceDisplay === 'block' &&
+        fixture[3]?.diagramDisplay === null &&
+        fixture[3]?.notice.includes('could not be rendered'),
+      `${label} falls back to the source for an invalid Mermaid fence`,
+      JSON.stringify(fixture[3]),
+    );
+
+    const blocks = page.locator('.vp-doc div.language-mermaid');
+    const first = blocks.nth(0);
+    const second = blocks.nth(1);
+    const svgWidth = (block) =>
+      block
+        .locator('.aid-mermaid__diagram svg')
+        .evaluate((svg) => svg.getBoundingClientRect().width);
+    const firstId = await first.locator('.aid-mermaid__diagram svg').getAttribute('id');
+    const secondId = await second.locator('.aid-mermaid__diagram svg').getAttribute('id');
+    const secondWidthBefore = await svgWidth(second);
+
+    await first.getByRole('button', { name: 'Zoom in diagram' }).click();
+    const secondWidthAfter = await svgWidth(second);
+    const secondZoom = (await second.locator('.aid-mermaid__zoom').textContent())?.trim() ?? '';
+    check(
+      secondZoom === '100%' && Math.abs(secondWidthAfter - secondWidthBefore) < 0.5,
+      `${label} keeps inline zoom state isolated per diagram`,
+      JSON.stringify({ secondZoom, secondWidthBefore, secondWidthAfter }),
+    );
+    await first.getByRole('button', { name: 'Reset zoom to 100%' }).click();
+
+    const expandedState = await page.evaluate(() => ({
+      expands: [
+        ...document.querySelectorAll(
+          '.vp-doc div.language-mermaid button[aria-label="Expand diagram"]',
+        ),
+      ].map((button) => button.getAttribute('aria-expanded')),
+    }));
+    check(
+      expandedState.expands.length === 2 &&
+        expandedState.expands.every((value) => value === 'false'),
+      `${label} starts with both valid diagrams' Expand buttons collapsed`,
+      JSON.stringify(expandedState),
+    );
+
+    await first.getByRole('button', { name: 'Expand diagram' }).click();
+    await page.waitForSelector('dialog.aid-mermaid-viewer[open]');
+    const firstOpen = await page.evaluate(() => {
+      const dialog = document.querySelector('dialog.aid-mermaid-viewer');
+      const blocks = [...document.querySelectorAll('.vp-doc div.language-mermaid')];
+      return {
+        dialogSvg: dialog?.querySelector('.aid-mermaid__stage svg')?.id ?? null,
+        secondInlineSvg: blocks[1]?.querySelector('.aid-mermaid__diagram svg')?.id ?? null,
+        firstExpanded:
+          blocks[0]
+            ?.querySelector('button[aria-label="Expand diagram"]')
+            ?.getAttribute('aria-expanded') ?? null,
+        secondExpanded:
+          blocks[1]
+            ?.querySelector('button[aria-label="Expand diagram"]')
+            ?.getAttribute('aria-expanded') ?? null,
+      };
+    });
+    check(
+      firstOpen.dialogSvg === firstId &&
+        firstOpen.secondInlineSvg === secondId &&
+        firstOpen.firstExpanded === 'true' &&
+        firstOpen.secondExpanded === 'false',
+      `${label} moves only the requested diagram into the shared viewer`,
+      JSON.stringify({ firstId, secondId, firstOpen }),
+    );
+
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(
+      () => {
+        const dialog = document.querySelector('dialog.aid-mermaid-viewer');
+        return !(dialog instanceof HTMLDialogElement) || !dialog.open;
+      },
+      undefined,
+      { timeout: 5_000 },
+    );
+    const firstClosed = await page.evaluate(() => {
+      const blocks = [...document.querySelectorAll('.vp-doc div.language-mermaid')];
+      const active = document.activeElement;
+      const firstExpand = blocks[0]?.querySelector('button[aria-label="Expand diagram"]');
+      const secondExpand = blocks[1]?.querySelector('button[aria-label="Expand diagram"]');
+      return {
+        firstInlineSvg: blocks[0]?.querySelector('.aid-mermaid__diagram svg')?.id ?? null,
+        focusOnFirst: active === firstExpand,
+        firstExpanded: firstExpand?.getAttribute('aria-expanded') ?? null,
+        secondExpanded: secondExpand?.getAttribute('aria-expanded') ?? null,
+      };
+    });
+    check(
+      firstClosed.firstInlineSvg === firstId &&
+        firstClosed.focusOnFirst &&
+        firstClosed.firstExpanded === 'false' &&
+        firstClosed.secondExpanded === 'false',
+      `${label} restores the diagram and focus to the Expand button that opened it`,
+      JSON.stringify({ firstId, firstClosed }),
+    );
+
+    const secondNaturalWidth = await second.locator('.aid-mermaid__diagram svg').evaluate((svg) => {
+      const parts = (svg.getAttribute('viewBox') ?? '')
+        .trim()
+        .split(/[\s,]+/)
+        .map(Number);
+      return parts.length === 4 ? parts[2] : 0;
+    });
+    await second.getByRole('button', { name: 'Expand diagram' }).click();
+    await page.waitForSelector('dialog.aid-mermaid-viewer[open]');
+    const dialog = page.locator('dialog.aid-mermaid-viewer');
+    await dialog.getByRole('button', { name: 'Fit diagram to view' }).click();
+    const smallFit = await page.evaluate(() => {
+      const dialog = document.querySelector('dialog.aid-mermaid-viewer');
+      const svg = dialog?.querySelector('.aid-mermaid__stage svg');
+      const rect = svg?.getBoundingClientRect();
+      return {
+        zoom: dialog?.querySelector('.aid-mermaid__zoom')?.textContent?.trim() ?? '',
+        width: rect?.width ?? 0,
+        svgId: svg?.id ?? null,
+      };
+    });
+    check(
+      smallFit.zoom === '100%' &&
+        Math.abs(smallFit.width - secondNaturalWidth) <= 1 &&
+        smallFit.svgId === secondId,
+      `${label} Fit caps a small diagram at 100%`,
+      JSON.stringify({ secondNaturalWidth, secondId, smallFit }),
+    );
+    await dialog.getByRole('button', { name: 'Close diagram viewer' }).click();
+    await page.waitForFunction(
+      () => {
+        const dialog = document.querySelector('dialog.aid-mermaid-viewer');
+        return !(dialog instanceof HTMLDialogElement) || !dialog.open;
+      },
+      undefined,
+      { timeout: 5_000 },
+    );
+    const secondClosed = await page.evaluate(() => {
+      const blocks = [...document.querySelectorAll('.vp-doc div.language-mermaid')];
+      const active = document.activeElement;
+      const secondExpand = blocks[1]?.querySelector('button[aria-label="Expand diagram"]');
+      return {
+        secondInlineSvg: blocks[1]?.querySelector('.aid-mermaid__diagram svg')?.id ?? null,
+        focusOnSecond: active === secondExpand,
+        secondExpanded: secondExpand?.getAttribute('aria-expanded') ?? null,
+      };
+    });
+    check(
+      secondClosed.secondInlineSvg === secondId &&
+        secondClosed.focusOnSecond &&
+        secondClosed.secondExpanded === 'false',
+      `${label} Close restores the second diagram and its own Expand button`,
+      JSON.stringify({ secondId, secondClosed }),
+    );
+
+    await first.getByRole('button', { name: 'Expand diagram' }).click();
+    await page.waitForSelector('dialog.aid-mermaid-viewer[open]');
+    await page.evaluate(() => {
+      const toggles = [...document.querySelectorAll('.VPSwitchAppearance')];
+      const visible = toggles.find((toggle) => toggle.getBoundingClientRect().width > 0);
+      (visible ?? toggles[0])?.click();
+    });
+    await page.waitForFunction(
+      () => {
+        const dialog = document.querySelector('dialog.aid-mermaid-viewer');
+        return (
+          !document.documentElement.classList.contains('dark') &&
+          !(dialog instanceof HTMLDialogElement && dialog.open)
+        );
+      },
+      undefined,
+      { timeout: 5_000 },
+    );
+    await waitForDiagrams(page, 'light');
+    const afterThemeChange = await page.evaluate(() => {
+      const dialog = document.querySelector('dialog.aid-mermaid-viewer');
+      const blocks = [...document.querySelectorAll('.vp-doc div.language-mermaid')];
+      const firstExpand = blocks[0]?.querySelector('button[aria-label="Expand diagram"]');
+      return {
+        dialogOpen: dialog instanceof HTMLDialogElement && dialog.open,
+        htmlOverflow: document.documentElement.style.overflow,
+        bodyOverflow: document.body.style.overflow,
+        firstInlineSvg: blocks[0]?.querySelector('.aid-mermaid__diagram svg') !== null,
+        firstExpanded: firstExpand?.getAttribute('aria-expanded') ?? null,
+        firstState: blocks[0]?.getAttribute('data-aid-mermaid-state') ?? null,
+        firstTheme: blocks[0]?.getAttribute('data-aid-mermaid-theme') ?? null,
+      };
+    });
+    check(
+      !afterThemeChange.dialogOpen &&
+        afterThemeChange.htmlOverflow !== 'hidden' &&
+        afterThemeChange.bodyOverflow !== 'hidden' &&
+        afterThemeChange.firstInlineSvg &&
+        afterThemeChange.firstExpanded === 'false' &&
+        afterThemeChange.firstState === 'rendered' &&
+        afterThemeChange.firstTheme === 'light',
+      `${label} a theme change closes the open viewer and restores scroll and state`,
+      JSON.stringify(afterThemeChange),
+    );
+  } finally {
+    await page.close();
+  }
+}
+
+/**
+ * Verifies the Mermaid source never flashes while the lazy chunk loads, and that a failed
+ * chunk load reveals the source fallback with its notice.
+ *
+ * @param {string} origin
+ * @param {import('playwright').BrowserContext} context
+ */
+async function diagramLoadingChecks(origin, context) {
+  const mermaidChunk = /\/assets\/chunks\/mermaid[^/]*\.js$/;
+  const slowPage = await context.newPage();
+  let releaseChunk = () => {};
+  const chunkGate = new Promise((resolve) => {
+    releaseChunk = resolve;
+  });
+  await slowPage.route(mermaidChunk, async (route) => {
+    await chunkGate;
+    await route.continue();
+  });
+  try {
+    await open(origin, slowPage, `${BASE}guide/improvement-loop`);
+    await slowPage.waitForFunction(
+      () => document.querySelector('.vp-doc div.language-mermaid.aid-mermaid--waiting') !== null,
+      undefined,
+      { timeout: 10_000 },
+    );
+    const loading = await slowPage.evaluate(() => {
+      const wrapper = document.querySelector('.vp-doc div.language-mermaid');
+      const pre = wrapper?.querySelector(':scope > pre');
+      const spinner = wrapper === null ? null : getComputedStyle(wrapper, '::before');
+      return {
+        sourceVisible: pre?.checkVisibility() ?? false,
+        waiting: wrapper?.classList.contains('aid-mermaid--waiting') ?? false,
+        busy: wrapper?.getAttribute('aria-busy') ?? null,
+        display: wrapper === null ? '' : getComputedStyle(wrapper).display,
+        spinner: spinner?.content ?? '',
+      };
+    });
+    check(
+      !loading.sourceVisible &&
+        loading.waiting &&
+        loading.busy === 'true' &&
+        loading.display === 'flex' &&
+        loading.spinner !== 'none',
+      'Mermaid source stays hidden behind the loading placeholder while its chunk loads',
+      JSON.stringify(loading),
+    );
+  } finally {
+    releaseChunk();
+  }
+  try {
+    const dark = await slowPage.evaluate(() => document.documentElement.classList.contains('dark'));
+    await waitForDiagrams(slowPage, dark ? 'dark' : 'light');
+    const rendered = await slowPage.evaluate(() => {
+      const wrapper = document.querySelector('.vp-doc div.language-mermaid');
+      return {
+        waiting: wrapper?.classList.contains('aid-mermaid--waiting') ?? true,
+        busy: wrapper === null ? 'missing-wrapper' : wrapper.getAttribute('aria-busy'),
+        sourceVisible: wrapper?.querySelector(':scope > pre')?.checkVisibility() ?? true,
+      };
+    });
+    check(
+      !rendered.waiting && rendered.busy === null && !rendered.sourceVisible,
+      'Mermaid clears the loading state after the diagram renders',
+      JSON.stringify(rendered),
+    );
+  } finally {
+    await slowPage.close();
+  }
+
+  const failingPage = await context.newPage();
+  await failingPage.route(mermaidChunk, (route) => route.abort());
+  try {
+    await open(origin, failingPage, `${BASE}guide/improvement-loop`);
+    await failingPage.waitForFunction(
+      () =>
+        document.querySelector('.vp-doc div.language-mermaid[data-aid-mermaid-state="error"]') !==
+        null,
+      undefined,
+      { timeout: 15_000 },
+    );
+    const failed = await failingPage.evaluate(() => {
+      const wrapper = document.querySelector('.vp-doc div.language-mermaid');
+      const notice = wrapper?.querySelector('.aid-mermaid__error');
+      return {
+        sourceVisible: wrapper?.querySelector(':scope > pre')?.checkVisibility() ?? false,
+        notice: notice?.textContent?.trim() ?? '',
+        waiting: wrapper?.classList.contains('aid-mermaid--waiting') ?? true,
+        busy: wrapper === null ? 'missing-wrapper' : wrapper.getAttribute('aria-busy'),
+      };
+    });
+    check(
+      failed.sourceVisible &&
+        failed.notice.includes('could not be rendered') &&
+        !failed.waiting &&
+        failed.busy === null,
+      'a failed Mermaid load reveals the source fallback and notice',
+      JSON.stringify(failed),
+    );
+  } finally {
+    await failingPage.close();
+  }
+
+  const browser = context.browser();
+  if (browser !== null) {
+    const noScriptContext = await browser.newContext({
+      colorScheme: 'light',
+      javaScriptEnabled: false,
+    });
+    try {
+      const noScriptPage = await noScriptContext.newPage();
+      await noScriptPage.goto(`${origin}${BASE}guide/improvement-loop`, { waitUntil: 'load' });
+      const noScript = await noScriptPage.evaluate(() => {
+        const wrapper = document.querySelector('.vp-doc div.language-mermaid');
+        const pre = wrapper?.querySelector(':scope > pre');
+        return {
+          wrapper: wrapper !== null,
+          sourceVisible: pre?.checkVisibility() ?? false,
+          spinner: wrapper === null ? '' : getComputedStyle(wrapper, '::before').display,
+        };
+      });
+      check(
+        noScript.wrapper && noScript.sourceVisible && noScript.spinner === 'none',
+        'Mermaid source stays readable when JavaScript is disabled',
+        JSON.stringify(noScript),
+      );
+    } finally {
+      await noScriptContext.close();
+    }
+  }
+}
+
 let browser;
 
 try {
@@ -440,31 +1326,13 @@ try {
       await setTheme(page, theme);
       await waitForDiagrams(page, theme);
       await checkDiagrams(page, label, theme);
-      const { violations } = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-
-      let blocking = 0;
-      for (const violation of violations) {
-        const nodes = violation.nodes
-          .slice(0, 3)
-          .map((node) => describeNode(node))
-          .join(' | ');
-        const line = `${label} [${theme}] ${violation.id} (${violation.impact}, ${violation.nodes.length}x): ${violation.help} — ${nodes}`;
-
-        if (violation.impact === 'serious' || violation.impact === 'critical') {
-          blocking += 1;
-          failures.push(line);
-          console.error(`[browser-a11y] FAIL ${line}`);
-        } else {
-          advisories.push(line);
-        }
-      }
-
-      console.log(
-        `[browser-a11y] ${label} [${theme}]: ${blocking} blocking, ${violations.length - blocking} advisory`,
-      );
+      await auditPage(page, label, theme);
     }
   }
 
+  await diagramViewerChecks(origin, page);
+  await diagramFixtureChecks(origin, context);
+  await diagramLoadingChecks(origin, context);
   await page.setViewportSize({ width: 1280, height: 900 });
   await keyboardChecks(origin, page);
 
