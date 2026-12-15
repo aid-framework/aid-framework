@@ -108,9 +108,20 @@ export const COMMANDS: readonly Command[] = [
   {
     name: 'fleet',
     summary: 'report every customer overlay, its profile, pins, ceilings and gate status',
-    usage: 'fleet [dir]',
-    flags: [JSON_FLAG],
-    run: (context, args) => fleet(context, { dir: args.positionals[0] }),
+    usage: 'fleet [dir] [--portfolio <file>]',
+    flags: [
+      valueFlag(
+        'portfolio',
+        'file',
+        'read a portfolio manifest and report every project and customer it names',
+      ),
+      JSON_FLAG,
+    ],
+    run: (context, args) =>
+      fleet(context, {
+        dir: args.positionals[0],
+        portfolio: args.values.get('portfolio'),
+      }),
   },
   {
     name: 'review',
