@@ -542,6 +542,7 @@ export const RETIRED_CLAIMS = Object.freeze([
  * @returns {{ line: number, id: string, message: string }[]}
  */
 export function retiredClaims(text) {
+  /** @type {{ line: number, id: string, message: string }[]} */
   const found = [];
   text.split('\n').forEach((line, index) => {
     for (const retired of RETIRED_CLAIMS) {
