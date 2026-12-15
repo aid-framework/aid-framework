@@ -139,7 +139,7 @@ const SITE_NAME = 'AID Framework';
  * non-home page that does exactly that.
  */
 const SITE_DESCRIPTION =
-  'A declarative spec for AI services: one YAML file compiled to Python and TypeScript services that you own.';
+  'An open framework for governed AI agents: compile one YAML spec to Python or TypeScript services you own, with build-time gates, composable packs, safe overlays, portfolio reporting and enterprise evidence.';
 
 /**
  * The footer names the version the shipped manifests declare, not a hand-edited string and
@@ -317,9 +317,9 @@ export default defineConfig({
             { text: 'Writing a spec', link: '/guide/writing-a-spec' },
             { text: 'The generated tree', link: '/guide/generated-tree' },
             { text: 'Serving an app', link: '/guide/serving' },
-            { text: 'Delivering to many customers', link: '/guide/delivery' },
+            { text: 'Delivering at scale', link: '/guide/delivery' },
             { text: 'Running a portfolio across projects', link: '/guide/portfolio' },
-            { text: 'Reusable accelerator packs', link: '/guide/packs' },
+            { text: 'Composable packs', link: '/guide/packs' },
             { text: 'Support tiers and enterprise coverage', link: '/guide/support-tiers' },
             { text: 'Tenants and isolation', link: '/guide/tenancy' },
             { text: 'Production feedback at fleet scale', link: '/guide/production-feedback' },
