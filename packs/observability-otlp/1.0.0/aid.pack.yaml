@@ -1,0 +1,8 @@
+version: 1
+name: observability-otlp
+packVersion: 1.0.0
+description: OTLP trace export, feedback signals, redaction and retention for a production deployment.
+minSpecVersion: "0.27"
+requires:
+  env: [OTEL_EXPORTER_OTLP_ENDPOINT]
+fragment: fragment.yaml

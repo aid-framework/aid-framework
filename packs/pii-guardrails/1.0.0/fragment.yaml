@@ -1,0 +1,24 @@
+# Reference these guardrail names from the agents and pipelines that should use them:
+#   guardrails: [pack_pii_inbound, pack_pii_outbound]
+guardrails:
+  pack_pii_inbound:
+    stages: [input]
+    policies: [pii-detect]
+    action: block
+    onFail:
+      message: The request carried personal data this service does not accept.
+      log: true
+  pack_pii_outbound:
+    stages: [output]
+    policies: [pii-detect]
+    action: block
+    onFail:
+      message: The response carried personal data, so it was withheld.
+      log: true
+  pack_pii_tool_call:
+    stages: [tool-call]
+    policies: [pii-detect]
+    action: block
+    onFail:
+      message: The tool call carried personal data, so it was withheld.
+      log: true

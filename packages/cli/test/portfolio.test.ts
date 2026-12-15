@@ -5,10 +5,13 @@
  * single-directory fleet cannot.
  */
 
+import { cpSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { templateSpec } from '../src/templates.js';
-import { aid, diagnosticsOf, emptyProject } from './helpers.js';
+import { aid, diagnosticsOf, emptyProject, REPO_ROOT } from './helpers.js';
 
 const MANIFEST = 'aid.portfolio.yaml';
 const SUPPORT_BASE = 'projects/support/app/app.spec.yaml';
@@ -87,6 +90,12 @@ interface PortfolioReport {
     codes: string[];
     policy: string[];
     resolved: { path: string; state: string };
+    packs: {
+      lockfile: string;
+      state: string;
+      inherits: string[];
+      packs: Array<{ name: string; state: string; libraryVersion?: string }>;
+    } | null;
     measured: { baselines: Array<{ metrics: Array<{ metric: string; mean: number }> }> } | null;
   }>;
 }
@@ -214,5 +223,51 @@ describe('aid fleet --portfolio', () => {
     const invalid = aid(made, ['fleet', '--portfolio', MANIFEST, '--json']);
     expect(invalid.code).toBe(1);
     expect(diagnosticsOf(invalid).every((one) => one.code === 'cli/portfolio-invalid')).toBe(true);
+  });
+
+  it('reports a project pack lockfile and flags a stale one under policy', () => {
+    const made = portfolio();
+    cpSync(join(REPO_ROOT, 'packs'), join(made.root, 'packs'), { recursive: true });
+    const lock = aid(made, [
+      'pack',
+      'resolve',
+      SUPPORT_BASE,
+      '--packs',
+      'pii-guardrails@1.0.0',
+      '--out',
+      'projects/support/app/app.composed.yaml',
+      '--lock',
+      'projects/support/app/aid.pack.lock.yaml',
+    ]);
+    expect(lock.code, `${lock.stdout}${lock.stderr}`).toBe(0);
+    made.write(
+      MANIFEST,
+      MANIFEST_TEXT.replace(
+        `    overlays:\n      - ${SUPPORT_OVERLAY}`,
+        `    packs: projects/support/app/aid.pack.lock.yaml\n    overlays:\n      - ${SUPPORT_OVERLAY}`,
+      ),
+    );
+
+    const current = aid(made, ['fleet', '--portfolio', MANIFEST, '--json']);
+    expect(current.code, `${current.stdout}${current.stderr}`).toBe(0);
+    const currentSupport = current
+      .json<PortfolioReport>()
+      .customers.find((row) => row.project === 'support');
+    expect(currentSupport?.packs?.state).toBe('current');
+    expect(currentSupport?.packs?.packs[0]).toMatchObject({
+      name: 'pii-guardrails',
+      state: 'current',
+    });
+    expect(aid(made, ['fleet', '--portfolio', MANIFEST]).stdout).toContain('packs');
+
+    made.remove('packs/pii-guardrails/1.0.0/aid.pack.yaml');
+    const stale = aid(made, ['fleet', '--portfolio', MANIFEST, '--json']);
+    expect(stale.code).toBe(1);
+    const staleSupport = stale
+      .json<PortfolioReport>()
+      .customers.find((row) => row.project === 'support');
+    expect(staleSupport?.packs?.state).toBe('missing');
+    expect(staleSupport?.status).toBe('policy (1)');
+    expect(staleSupport?.codes).toContain('cli/portfolio-packs-stale');
   });
 });

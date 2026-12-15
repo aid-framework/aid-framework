@@ -49,6 +49,8 @@ projects:
 | `projects[].owner` | no | The accountable team. Falls back to `project.owner` in the resolved spec |
 | `projects[].criticality` | no | `low`, `medium`, `high` or `critical` |
 | `projects[].lifecycle` | no | `build`, `pilot`, `operate` (default) or `retired` |
+| `projects[].packs` | no | Path to the project's pack lockfile; see [Reusable accelerator packs](./packs.md) |
+| `packLibrary` | no | Pack library root, relative to the manifest file; defaults to `packs` |
 | `projects[].overlays` | yes | Non-empty list of customer overlays, relative to the manifest file |
 
 Paths are relative to the manifest's own directory, the same rule an overlay's `base`
@@ -68,6 +70,10 @@ overlay gate as `aid resolve`, then checks the portfolio rules:
   command that fixes it.
 - **Owner.** An active project and customer must have an owner on the manifest project or
   in the resolved spec (`cli/portfolio-owner-missing`). A `retired` project is exempt.
+- **Packs.** When the project names a pack lockfile, its pins must be current against the
+  library (`cli/portfolio-packs-stale`). The `packs` column and JSON field report the
+  lockfile state and what a newer pack would tighten; see [Reusable accelerator
+  packs](./packs.md).
 
 The command exits `0` when every row is `ok`, and `1` when any row is refused or has a
 policy issue. The JSON report carries the same rows under `customers`, a `projects` summary,

@@ -20,6 +20,7 @@ Every command accepts `-h` / `--help` for its own usage. All except `dev` accept
 | [`validate`](#validate) | parse the spec, build the IR, and run every build-time gate |
 | [`resolve`](#resolve) | resolve a customer overlay into the concrete spec it means |
 | [`fleet`](#fleet) | report every customer overlay, its profile, pins, ceilings and gate status |
+| [`pack`](#pack) | list, compose and check versioned accelerator packs |
 | [`review`](#review) | print what the build proved about a service, and what it only accepted as declared |
 | [`gen`](#gen) | compile the spec and reconcile the tree with it |
 | [`dev`](#dev) | regenerate the tree and run the application on a local server |
@@ -94,6 +95,24 @@ aid fleet [dir] [--portfolio <file>]
 | Option | Description |
 | --- | --- |
 | `--portfolio <file>` | read a portfolio manifest and report every project and customer it names |
+| `--json` | print one JSON document on stdout |
+| `-h`, `--help` | print this command's usage |
+
+## `pack`
+
+list, compose and check versioned accelerator packs
+
+```sh
+aid pack <list|resolve|check> [path] [--library <dir>] [--packs <name@version,...>] [--out <file>] [--lock <file>] [--check]
+```
+
+| Option | Description |
+| --- | --- |
+| `--library <dir>` | the pack library to read; defaults to `packs` |
+| `--packs <list>` | comma-separated packs to compose, each `name@version` |
+| `--out <file>` | write the composed spec here instead of printing it |
+| `--lock <file>` | write the pack lockfile here; defaults to `aid.pack.lock.yaml` beside --out |
+| `--check` | fail when the composed spec or lockfile is not current |
 | `--json` | print one JSON document on stdout |
 | `-h`, `--help` | print this command's usage |
 

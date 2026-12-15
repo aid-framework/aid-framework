@@ -150,6 +150,11 @@ run `aid fleet --portfolio aid.portfolio.yaml`. It reports one row per project x
 checks that each resolved spec is still current, and joins measured artifacts; see
 [Running a portfolio across projects](./portfolio.md).
 
+Shared IP -- prompts, guardrails, eval starters and their fixtures -- travels in
+[accelerator packs](./packs.md). A project composes pinned packs into its base spec with
+`aid pack resolve ... --out ...` and commits the lockfile; `aid pack check` and the
+portfolio report show which projects are current and which would inherit a stricter gate.
+
 ## 5. Measure the fleet
 
 Each deployment's sink and recorded baseline download into one directory per customer, and one

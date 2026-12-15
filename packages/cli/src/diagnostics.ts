@@ -221,6 +221,23 @@ export const CLI_DIAGNOSTIC_CODES = {
   portfolioBaseMismatch: 'cli/portfolio-base-mismatch',
   portfolioResolvedOutdated: 'cli/portfolio-resolved-outdated',
   portfolioOwnerMissing: 'cli/portfolio-owner-missing',
+  portfolioPacksStale: 'cli/portfolio-packs-stale',
+  // `aid pack` composes versioned accelerator packs into a normal spec before lowering.
+  // The `pack/` codes are the composition layer's refusals; the cli pack codes emitted below
+  // describe the invocation or the files the command reads and writes.
+  packSubcommandRequired: 'cli/pack-subcommand-required',
+  packUnknownSubcommand: 'cli/pack-unknown-subcommand',
+  packSpecRequired: 'cli/pack-spec-required',
+  packPacksRequired: 'cli/pack-packs-required',
+  packUnreadable: 'cli/pack-unreadable',
+  packInvalid: 'cli/pack-invalid',
+  packNotFound: 'cli/pack-not-found',
+  packConflict: 'cli/pack-conflict',
+  packForbiddenSection: 'cli/pack-forbidden-section',
+  packVersionUnsupported: 'cli/pack-version-unsupported',
+  packOutdated: 'cli/pack-outdated',
+  packFileConflict: 'cli/pack-file-conflict',
+  packNoLocks: 'cli/pack-no-locks',
   initTemplateUnknown: 'cli/init-template-unknown',
   initTemplateConflict: 'cli/init-template-conflict',
   // `aid report` compares many deployments from files. A wrong invocation (`2`) is a

@@ -19,7 +19,7 @@ stack-independent IR, the generator SDK, the Python and TypeScript runtimes, two
 [`docs/design.md`](docs/design.md) for the original design and the IR, and
 [`docs/reference/`](docs/reference/) for what ships today.
 
-The CLI ships twenty commands: `init`, `validate`, `resolve`, `fleet`, `review`, `gen`, `dev`, `guard`, `migrate`, `ingest`, `kb`, `eval`, `cost`, `trace`, `report`, `visualize`, `doctor`, `eject`, `infra`, and `package`.
+The CLI ships twenty-one commands: `init`, `validate`, `resolve`, `fleet`, `pack`, `review`, `gen`, `dev`, `guard`, `migrate`, `ingest`, `kb`, `eval`, `cost`, `trace`, `report`, `visualize`, `doctor`, `eject`, `infra`, and `package`.
 See [`packages/cli/`](packages/cli/) for the surface each command supports.
 
 Until 1.0, a minor release can change an interface; pin exact versions if you need a stable surface.
@@ -49,7 +49,7 @@ flowchart TD
     B["2. IR<br/>stack-independent, normalized, versioned"]
     C["3. Generator plugins<br/>py-fastapi (Python) · ts-vercel (TypeScript)"]
     D["4. Runtime libraries (per stack)<br/>gateway · prompt registry · retrieval · agent loop<br/>tool executor · memory · guardrails · evals · o11y/cost"]
-    E["5. CLI<br/>init · validate · resolve · fleet · review · gen · dev · guard · migrate · ingest · kb · eval · cost · trace · report · visualize · doctor · eject · infra · package"]
+    E["5. CLI<br/>init · validate · resolve · fleet · pack · review · gen · dev · guard · migrate · ingest · kb · eval · cost · trace · report · visualize · doctor · eject · infra · package"]
     A -->|parse, validate, capability-check| B
     B -->|plan, emit| C
     C -->|imports| D

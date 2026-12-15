@@ -27,6 +27,7 @@ import { ingest } from './commands/ingest.js';
 import { init } from './commands/init.js';
 import { kb } from './commands/kb.js';
 import { migrate } from './commands/migrate.js';
+import { pack } from './commands/pack.js';
 import { packageEdge } from './commands/package.js';
 import { report } from './commands/report.js';
 import { resolve } from './commands/resolve.js';
@@ -121,6 +122,35 @@ export const COMMANDS: readonly Command[] = [
       fleet(context, {
         dir: args.positionals[0],
         portfolio: args.values.get('portfolio'),
+      }),
+  },
+  {
+    name: 'pack',
+    summary: 'list, compose and check versioned accelerator packs',
+    usage:
+      'pack <list|resolve|check> [path] [--library <dir>] [--packs <name@version,...>] [--out <file>] [--lock <file>] [--check]',
+    maxPositionals: 2,
+    flags: [
+      valueFlag('library', 'dir', 'the pack library to read; defaults to `packs`'),
+      valueFlag('packs', 'list', 'comma-separated packs to compose, each `name@version`'),
+      valueFlag('out', 'file', 'write the composed spec here instead of printing it'),
+      valueFlag(
+        'lock',
+        'file',
+        'write the pack lockfile here; defaults to `aid.pack.lock.yaml` beside --out',
+      ),
+      booleanFlag('check', 'fail when the composed spec or lockfile is not current'),
+      JSON_FLAG,
+    ],
+    run: (context, args) =>
+      pack(context, {
+        subcommand: args.positionals[0],
+        target: args.positionals[1],
+        library: args.values.get('library'),
+        packs: args.values.get('packs'),
+        out: args.values.get('out'),
+        lock: args.values.get('lock'),
+        check: args.booleans.has('check'),
       }),
   },
   {

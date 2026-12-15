@@ -1,0 +1,19 @@
+observability:
+  trace: true
+  export: otlp
+  endpointEnv: OTEL_EXPORTER_OTLP_ENDPOINT
+  redact: [email, customer_id]
+  feedback:
+    signals:
+      rating:
+        kind: thumbs
+        description: Whether the answer helped the requester
+      correction:
+        kind: correction
+        description: The answer the requester expected instead
+      handoff:
+        kind: escalation
+        description: The conversation was handed to a human
+    pii:
+      redact: [email, customer_id]
+    retentionDays: 90

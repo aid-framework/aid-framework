@@ -1,0 +1,8 @@
+version: 1
+name: pii-guardrails
+packVersion: 1.0.0
+description: Input, output and tool-call PII guardrails that block rather than flag.
+minSpecVersion: "0.2"
+fragment: fragment.yaml
+files:
+  - evals/pii-guardrail-cases.jsonl

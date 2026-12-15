@@ -1,0 +1,45 @@
+types:
+  PackCitation:
+    kind: struct
+    fields:
+      source:
+        type: string
+        required: true
+      quote:
+        type: string
+        required: true
+models:
+  pack_embed:
+    provider: fake
+    modelId: text-embedding-3-small
+    capabilities: [embeddings]
+  pack_lexical:
+    provider: fake
+    modelId: fake-lexical-rerank
+stores:
+  pack_knowledge:
+    kind: memory
+    dimensions: 1536
+retrievers:
+  pack_handbook:
+    source:
+      kind: file
+      uri: ./docs
+      glob: "**/*.md"
+    chunking:
+      strategy: recursive
+      size: 800
+      overlap: 100
+      keepMetadata: [path]
+    embedModel: pack_embed
+    store: pack_knowledge
+    index:
+      metric: cosine
+      hybrid: true
+    topK: 5
+    rerank:
+      model: pack_lexical
+      topN: 3
+    refresh:
+      mode: full
+    traits: [citations]

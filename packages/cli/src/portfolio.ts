@@ -34,6 +34,8 @@ export interface PortfolioProject {
   readonly owner?: string;
   readonly criticality?: PortfolioCriticality;
   readonly lifecycle: PortfolioLifecycle;
+  /** Optional pack lockfile for this project, relative to the manifest file. */
+  readonly packs?: string;
   /** Customer overlays for this project, relative to the manifest file. */
   readonly overlays: readonly string[];
 }
@@ -43,6 +45,8 @@ export interface PortfolioManifest {
   readonly name?: string;
   /** Root for per-project report artifacts: `<artifacts>/<project>/<customer>/`. */
   readonly artifacts?: string;
+  /** Pack library root, relative to the manifest file; defaults to `packs`. */
+  readonly packLibrary?: string;
   readonly projects: readonly PortfolioProject[];
 }
 
@@ -53,8 +57,16 @@ export interface PortfolioParseResult {
 
 const SLUG = /^[a-z][a-z0-9._-]{0,63}$/;
 const PROJECT_SLUG = /^[a-z][a-z0-9_-]{0,63}$/;
-const TOP_LEVEL_KEYS = new Set(['version', 'name', 'artifacts', 'projects']);
-const PROJECT_KEYS = new Set(['id', 'base', 'owner', 'criticality', 'lifecycle', 'overlays']);
+const TOP_LEVEL_KEYS = new Set(['version', 'name', 'artifacts', 'packLibrary', 'projects']);
+const PROJECT_KEYS = new Set([
+  'id',
+  'base',
+  'owner',
+  'criticality',
+  'lifecycle',
+  'packs',
+  'overlays',
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -143,6 +155,9 @@ export function parsePortfolioManifest(text: string, file: string): PortfolioPar
   if (parsed.artifacts !== undefined && !isNonEmptyString(parsed.artifacts)) {
     fail('`artifacts` must be a non-empty path when present.', ['artifacts']);
   }
+  if (parsed.packLibrary !== undefined && !isNonEmptyString(parsed.packLibrary)) {
+    fail('`packLibrary` must be a non-empty path when present.', ['packLibrary']);
+  }
 
   if (!Array.isArray(parsed.projects) || parsed.projects.length === 0) {
     fail(
@@ -195,6 +210,12 @@ export function parsePortfolioManifest(text: string, file: string): PortfolioPar
     ) {
       fail('`lifecycle` must be one of `build`, `pilot`, `operate` or `retired`.', at('lifecycle'));
     }
+    if (raw.packs !== undefined && !isNonEmptyString(raw.packs)) {
+      fail(
+        '`packs` must be a non-empty path to the project pack lockfile when present.',
+        at('packs'),
+      );
+    }
     if (
       !Array.isArray(raw.overlays) ||
       raw.overlays.length === 0 ||
@@ -226,7 +247,8 @@ export function parsePortfolioManifest(text: string, file: string): PortfolioPar
       (raw.criticality === undefined ||
         (PORTFOLIO_CRITICALITIES as readonly string[]).includes(String(raw.criticality))) &&
       (raw.lifecycle === undefined ||
-        (PORTFOLIO_LIFECYCLES as readonly string[]).includes(String(raw.lifecycle)))
+        (PORTFOLIO_LIFECYCLES as readonly string[]).includes(String(raw.lifecycle))) &&
+      (raw.packs === undefined || isNonEmptyString(raw.packs))
     ) {
       projects.push({
         id: raw.id,
@@ -236,6 +258,7 @@ export function parsePortfolioManifest(text: string, file: string): PortfolioPar
           ? {}
           : { criticality: raw.criticality as PortfolioCriticality }),
         lifecycle: (raw.lifecycle as PortfolioLifecycle | undefined) ?? 'operate',
+        ...(raw.packs === undefined ? {} : { packs: raw.packs }),
         overlays: raw.overlays as string[],
       });
     }
@@ -248,6 +271,7 @@ export function parsePortfolioManifest(text: string, file: string): PortfolioPar
       version: 1,
       ...(parsed.name === undefined ? {} : { name: parsed.name as string }),
       ...(parsed.artifacts === undefined ? {} : { artifacts: parsed.artifacts as string }),
+      ...(parsed.packLibrary === undefined ? {} : { packLibrary: parsed.packLibrary as string }),
       projects,
     },
     diagnostics,
