@@ -402,7 +402,11 @@ itemised: a pack that listed a region pin for a spec that failed an earlier gate
 reviewer to approve a control the build never reached.
 
 Use it as the agenda for the review. What the build proved is one line of it, and everything
-else belongs to the platform owner to confirm.
+else belongs to the platform owner to confirm. Pass `--evidence <file>` to record what was
+checked after deployment: each declaration is matched against an observed value, labelled
+`machine-verified` or `operator-attested`, and a missing, mismatched or unknown entry makes
+the command exit `1`. [Support tiers and enterprise coverage](./support-tiers.md) shows the
+file format and the supported enterprise stack.
 
 ## Leave the boundary clean
 

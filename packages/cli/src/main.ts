@@ -156,9 +156,20 @@ export const COMMANDS: readonly Command[] = [
   {
     name: 'review',
     summary: 'print what the build proved about a service, and what it only accepted as declared',
-    usage: 'review [spec]',
-    flags: [JSON_FLAG],
-    run: (context, args) => review(context, { spec: args.positionals[0] }),
+    usage: 'review [spec] [--evidence <file>]',
+    flags: [
+      valueFlag(
+        'evidence',
+        'file',
+        'match a post-deploy evidence file against the declared controls',
+      ),
+      JSON_FLAG,
+    ],
+    run: (context, args) =>
+      review(context, {
+        spec: args.positionals[0],
+        evidence: args.values.get('evidence'),
+      }),
   },
   {
     name: 'gen',

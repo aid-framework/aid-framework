@@ -238,6 +238,14 @@ export const CLI_DIAGNOSTIC_CODES = {
   packOutdated: 'cli/pack-outdated',
   packFileConflict: 'cli/pack-file-conflict',
   packNoLocks: 'cli/pack-no-locks',
+  // `aid review --evidence` reads a post-deploy evidence file and judges whether every
+  // declared control has been checked by a machine or attested by a person.
+  reviewEvidenceUnreadable: 'cli/review-evidence-unreadable',
+  reviewEvidenceInvalid: 'cli/review-evidence-invalid',
+  reviewEvidenceUnknownControl: 'cli/review-evidence-unknown-control',
+  reviewEvidenceDuplicate: 'cli/review-evidence-duplicate',
+  reviewEvidenceMissing: 'cli/review-evidence-missing',
+  reviewEvidenceMismatch: 'cli/review-evidence-mismatch',
   initTemplateUnknown: 'cli/init-template-unknown',
   initTemplateConflict: 'cli/init-template-conflict',
   // `aid report` compares many deployments from files. A wrong invocation (`2`) is a
