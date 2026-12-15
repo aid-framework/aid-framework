@@ -121,11 +121,12 @@ aid pack <list|resolve|check> [path] [--library <dir>] [--packs <name@version,..
 print what the build proved about a service, and what it only accepted as declared
 
 ```sh
-aid review [spec]
+aid review [spec] [--evidence <file>]
 ```
 
 | Option | Description |
 | --- | --- |
+| `--evidence <file>` | match a post-deploy evidence file against the declared controls |
 | `--json` | print one JSON document on stdout |
 | `-h`, `--help` | print this command's usage |
 
