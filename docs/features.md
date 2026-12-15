@@ -4,7 +4,7 @@ description: "What ships out of the box, which cloud runs each deployment target
 
 # Features
 
-The provider and cloud lists are read from the declarations the compiler enforces, not maintained by hand. Everything else is a registry that a test holds to those declarations and to the release that first shipped each entry. The spec language is at `0.39`.
+The provider and cloud lists are read from the declarations the compiler enforces, not maintained by hand. Everything else is a registry that a test holds to those declarations and to the release that first shipped each entry. The spec language is at `0.40`.
 
 ## Deployment targets
 
@@ -411,6 +411,15 @@ A `gateways` entry names an Amazon Bedrock AgentCore Gateway, its authorizer and
 - **What exists:** a generator writes it into the tree (`packages/generators/py-fastapi/src/emit/gateway.ts`)
 - **Reference:** [spec](./reference/spec.md#gateway)
 - **Since:** `0.1.139`
+
+### Cedar-governed gateways
+
+A gateway can declare a managed Cedar policy engine (`gateways[].policyEngine`, spec 0.40) with its mode, validation mode and named Cedar policies. Both the OpenTofu module and the CDK construct render the engine, its policies and the gateway attachment, substituting the generated gateway ARN for `&#123;&#123;gatewayArn&#125;&#125;`; `log-only` records decisions before `enforce` applies them, and statements are authored explicitly rather than translated from `PolicyExpr`.
+
+- **Turned on by:** `gateways[].policyEngine`
+- **What exists:** a generator writes it into the tree (`packages/cli/src/infra/modules/gateway.ts`)
+- **Reference:** [spec](./reference/spec.md#gatewaypolicyengine)
+- **Since:** `0.1.218`
 
 ### Delivery profiles with a pinned placement and audit sink
 

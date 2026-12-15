@@ -30,6 +30,35 @@ locals {
     for key, target in local.targets :
     key => trimsuffix(substr(trim(replace(lower("${local.gateway_name[target.gateway]}-${target.name}"), "/[^a-z0-9]+/", "-"), "-"), 0, 100), "-")
   }
+
+  # Only gateways that declare a policy engine get one, so a pre-0.40 plan renders no
+  # engine resources at all.
+  policy_engines = {
+    for id, gateway in var.gateways :
+    id => gateway.policy_engine
+    if gateway.policy_engine != null
+  }
+
+  # The API enum for each spec spelling. Indexing fails the plan on a value the spec
+  # gate would already have refused, rather than passing it through as a default.
+  policy_modes = {
+    "log-only" = "LOG_ONLY"
+    "enforce"  = "ENFORCE"
+  }
+
+  validation_modes = {
+    "fail-on-any-findings" = "FAIL_ON_ANY_FINDINGS"
+    "ignore-all-findings"  = "IGNORE_ALL_FINDINGS"
+  }
+
+  # One entry per (gateway, policy) pair, keyed by both so a policy name only has to be
+  # unique inside its own engine. Each policy inherits the engine validation mode.
+  policies = merge([
+    for id, engine in local.policy_engines : {
+      for policy in engine.policies :
+      "${id}/${policy.name}" => merge(policy, { gateway = id, validation_mode = engine.validation_mode })
+    }
+  ]...)
 }
 
 # ---------------------------------------------------------------------------- iam
@@ -80,6 +109,46 @@ resource "aws_bedrockagentcore_gateway" "this" {
         discovery_url    = authorizer_configuration.value.discovery_url
         allowed_audience = authorizer_configuration.value.audience
       }
+    }
+  }
+
+  # The policy engine attachment. It references only the engine, not the policies, so
+  # the dependency order is engine -> gateway -> policy and the policy statement can
+  # name the gateway ARN without forming a cycle.
+  dynamic "policy_engine_configuration" {
+    for_each = each.value.policy_engine == null ? [] : [each.value.policy_engine]
+    content {
+      arn  = aws_bedrockagentcore_policy_engine.this[each.key].policy_engine_arn
+      mode = local.policy_modes[policy_engine_configuration.value.mode]
+    }
+  }
+}
+
+# ------------------------------------------------------------------ policy engine
+
+# The engine name allows letters, digits and underscores and must start with a letter,
+# while the gateway slug uses hyphens; the `aid` prefix guarantees a letter start.
+resource "aws_bedrockagentcore_policy_engine" "this" {
+  for_each = local.policy_engines
+
+  name = substr("aid_${replace(local.gateway_name[each.key], "-", "_")}", 0, 48)
+  tags = var.tags
+}
+
+resource "aws_bedrockagentcore_policy" "this" {
+  for_each = local.policies
+
+  name             = each.value.name
+  policy_engine_id = aws_bedrockagentcore_policy_engine.this[each.value.gateway].policy_engine_id
+  description      = each.value.description != "" ? each.value.description : null
+  validation_mode  = each.value.validation_mode != "" ? local.validation_modes[each.value.validation_mode] : null
+
+  definition {
+    cedar {
+      # The gateway ARN is generated, not copied into the spec: `{{gatewayArn}}` is the
+      # only placeholder the spec accepts, and the reference orders the policy after
+      # the gateway without the gateway depending back on the policy.
+      statement = replace(each.value.statement, "{{gatewayArn}}", aws_bedrockagentcore_gateway.this[each.value.gateway].gateway_arn)
     }
   }
 }

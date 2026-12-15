@@ -49,7 +49,8 @@
         "0.36",
         "0.37",
         "0.38",
-        "0.39"
+        "0.39",
+        "0.40"
       ]
     },
     "profile": {
@@ -639,6 +640,57 @@
           "type": "array",
           "minItems": 1,
           "items": { "$ref": "#/$defs/gatewayTarget" }
+        },
+        "policyEngine": {
+          "$ref": "#/$defs/gatewayPolicyEngine"
+        }
+      }
+    },
+    "gatewayPolicyEngine": {
+      "description": "A Cedar policy engine attached to this gateway, from spec v0.40. AgentCore Policy evaluates every tool call that crosses the gateway and applies default-deny with forbid-wins semantics. The engine and its policies are rendered beside the gateway in both the OpenTofu module and the CDK construct; `mode: log-only` (the default) records decisions without blocking while `enforce` applies them. Policies are authored explicitly in Cedar and are not translated from `PolicyExpr`: `auth` on a local tool still runs in the generated runtime. A policy written for a `jwt` gateway must use `AgentCore::OAuthUser` principals, and one written for an `awsIam` gateway must use `AgentCore::IamEntity`; the gateway authorizer still authenticates the caller.",
+      "type": "object",
+      "required": ["policies"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "description": "Enforcement mode. `log-only` (the default) maps to `LOG_ONLY` and records policy decisions without denying calls, which is the safe rollout path; `enforce` maps to `ENFORCE` and denies calls no policy permits.",
+          "enum": ["log-only", "enforce"],
+          "default": "log-only"
+        },
+        "validationMode": {
+          "description": "How Cedar analyzer findings are handled when a policy is created. `fail-on-any-findings` (the default) maps to `FAIL_ON_ANY_FINDINGS` and refuses creation when the analyzer reports anything; `ignore-all-findings` maps to `IGNORE_ALL_FINDINGS` and creates the policy anyway.",
+          "enum": ["fail-on-any-findings", "ignore-all-findings"],
+          "default": "fail-on-any-findings"
+        },
+        "policies": {
+          "description": "The Cedar policies the engine evaluates, at least one. Each policy's statement may use the `{{gatewayArn}}` placeholder for the gateway's own ARN; the emitter substitutes the generated ARN reference so no ARN is written twice. No other placeholder is accepted.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/gatewayPolicy" }
+        }
+      }
+    },
+    "gatewayPolicy": {
+      "description": "One Cedar policy in a gateway policy engine. The policy name follows the AgentCore policy-name rule (a letter followed by letters, digits or underscores, at most 48 characters) and is unique within the engine; statements are the author's responsibility and are passed to the platform verbatim apart from the `{{gatewayArn}}` substitution.",
+      "type": "object",
+      "required": ["name", "statement"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The policy name. Must start with a letter and contain only letters, digits and underscores, at most 48 characters. Unique within this policy engine.",
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,47}$"
+        },
+        "description": {
+          "description": "What this policy decides. Carried to the policy resource's description; keep secrets and sensitive call data out of it.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "statement": {
+          "description": "The Cedar policy statement, non-empty. Reference the gateway with `{{gatewayArn}}`; the emitter replaces it with the generated gateway ARN so the resource ordering creates the gateway first. `AgentCore::Action::\"<Target>___<tool>\"` names a gateway tool. A `{{...}}` token other than `{{gatewayArn}}` is refused by `spec/gateway-policy-placeholder`.",
+          "type": "string",
+          "minLength": 1
         }
       }
     },

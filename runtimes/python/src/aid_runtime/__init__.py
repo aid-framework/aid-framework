@@ -364,7 +364,7 @@ from aid_runtime.types import (
 )
 
 #: Kept in sync with ``pyproject.toml`` by a test, so the two cannot drift.
-__version__ = "0.1.217"
+__version__ = "0.1.218"
 
 __all__ = [
     "AGENT_LABEL",

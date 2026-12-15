@@ -5,8 +5,9 @@
  * hand-edited file, and the construct carries no project-specific fact to keep.
  *
  * The AWS CDK spelling of `infra/generated/modules/gateway`: one AgentCore Gateway per
- * `gateways` entry, and one `Mcp` target per tool that entry federates. It reads the same
- * context document the module reads, so the two backends cannot drift.
+ * `gateways` entry, one `Mcp` target per tool that entry federates, and -- when the entry
+ * declares one -- a Cedar policy engine with its policies attached to the gateway. It
+ * reads the same context document the module reads, so the two backends cannot drift.
  *
  * The execution role is the construct's own default, which trusts
  * `bedrock-agentcore.amazonaws.com`; only the module spells a role out, because a
@@ -105,6 +106,26 @@ function targetConfigurationOf(scope, id, target) {
   );
 }
 
+// The policy engine name allows letters, digits and underscores and must start with a
+// letter, while the gateway slug uses hyphens; the `aid_` prefix guarantees the start.
+function policyEngineNameOf(context, id) {
+  const base = slug(context.project.namespace + '-' + context.project.name + '-' + id);
+  return limited('aid_' + base.split('-').join('_'), 48);
+}
+
+// The spec defaults to log-only so attaching an engine cannot deny traffic until the
+// author promotes it, while the CDK construct defaults to enforce: the mapping is explicit
+// and never leaves the decision to a library default.
+function policyModeOf(mode) {
+  return mode === 'enforce' ? agentcore.PolicyEngineMode.ENFORCE : agentcore.PolicyEngineMode.LOG_ONLY;
+}
+
+function policyValidationModeOf(mode) {
+  return mode === 'ignore-all-findings'
+    ? agentcore.PolicyValidationMode.IGNORE_ALL_FINDINGS
+    : agentcore.PolicyValidationMode.FAIL_ON_ANY_FINDINGS;
+}
+
 /**
  * Adds one gateway per `gateways` entry and returns the URL and ARN of each, keyed by the
  * spec id, so a stack can hand the URL to whatever reaches the federated tools.
@@ -120,6 +141,12 @@ function addGateway(scope, context, inputs) {
 
   for (const id of Object.keys(gateways)) {
     const declared = gateways[id];
+    const policyEngine =
+      declared.policyEngine === undefined
+        ? undefined
+        : new agentcore.PolicyEngine(scope, id + 'PolicyEngine', {
+            policyEngineName: policyEngineNameOf(context, id),
+          });
     const gateway = new agentcore.Gateway(scope, id + 'Gateway', {
       gatewayName: limited(
         slug(context.project.namespace + '-' + context.project.name + '-' + id),
@@ -127,8 +154,17 @@ function addGateway(scope, context, inputs) {
       ),
       description: declared.description === undefined ? undefined : declared.description,
       authorizerConfiguration: authorizerOf(declared.authorizer),
+      ...(policyEngine === undefined
+        ? {}
+        : {
+            policyEngineConfiguration: {
+              policyEngine: policyEngine,
+              mode: policyModeOf(declared.policyEngine.mode),
+            },
+          }),
     });
     applyTags(gateway, inputs);
+    if (policyEngine !== undefined) applyTags(policyEngine, inputs);
 
     for (const target of declared.targets) {
       const resource = new agentcore.GatewayTarget(scope, id + 'Target' + target.name, {
@@ -138,6 +174,22 @@ function addGateway(scope, context, inputs) {
         targetConfiguration: targetConfigurationOf(scope, id + target.name, target),
       });
       applyTags(resource, inputs);
+    }
+
+    // Policies are added after the gateway exists so the gateway ARN token can be
+    // substituted for `{{gatewayArn}}`; that reference orders each policy after the
+    // gateway, while the gateway references only the engine, so nothing forms a cycle.
+    if (policyEngine !== undefined) {
+      for (const policy of declared.policyEngine.policies) {
+        policyEngine.addPolicy(id + 'Policy' + policy.name, {
+          policyName: policy.name,
+          ...(policy.description === undefined ? {} : { description: policy.description }),
+          validationMode: policyValidationModeOf(declared.policyEngine.validationMode),
+          statement: agentcore.PolicyStatement.fromCedar(
+            policy.statement.split('{{gatewayArn}}').join(gateway.gatewayArn),
+          ),
+        });
+      }
     }
 
     new cdk.CfnOutput(scope, id + 'GatewayUrl', {

@@ -9,6 +9,7 @@ import {
   type Diagnostic,
   formatPath,
   GATEWAY_MIN_VERSION,
+  GATEWAY_POLICY_ENGINE_MIN_VERSION,
   GEMINI_PROVIDER_MIN_VERSION,
   GOOGLE_PROVIDER_MIN_VERSION,
   KNOWLEDGE_BASE_MIN_VERSION,
@@ -2914,6 +2915,149 @@ describe('managed MCP gateways', () => {
 
     expect(codes(diagnostics)).toContain(DIAGNOSTIC_CODES.schemaViolation);
     expect(paths(diagnostics)).toContain('gateways.tools.targets[0].openApiSchema');
+  });
+
+  describe('Cedar policy engine', () => {
+    const ENGINE = {
+      policies: [
+        {
+          name: 'RefundLimit',
+          description: 'Refunds above 1000 need a human',
+          statement:
+            'permit(principal, action == AgentCore::Action::"orders___refund", resource == AgentCore::Gateway::"{{gatewayArn}}");',
+        },
+      ],
+    };
+
+    function policyDoc(engine: Record<string, unknown>, specVersion = '0.40') {
+      return doc(specVersion, {
+        gatewayBody: { ...GATEWAY, policyEngine: engine },
+        deployments: null,
+      });
+    }
+
+    it('accepts a policy engine at 0.40 with the mode and validation mode defaulted', () => {
+      expect(validateSpec(policyDoc(ENGINE))).toEqual([]);
+      expect(
+        validateSpec(
+          policyDoc({ ...ENGINE, mode: 'enforce', validationMode: 'ignore-all-findings' }),
+        ),
+      ).toEqual([]);
+    });
+
+    it('refuses a policy engine below 0.40 and names the version it needs', () => {
+      const diagnostics = validateSpec(policyDoc(ENGINE, '0.39'));
+
+      expect(codes(diagnostics)).toEqual([DIAGNOSTIC_CODES.notSupported]);
+      expect(paths(diagnostics)).toEqual(['gateways.tools.policyEngine']);
+      expect(diagnostics[0]?.message).toContain(
+        `'gateways.tools.policyEngine' requires specVersion ${GATEWAY_POLICY_ENGINE_MIN_VERSION}`,
+      );
+      expect(diagnostics[0]?.hint).toContain(
+        `set specVersion: "${GATEWAY_POLICY_ENGINE_MIN_VERSION}"`,
+      );
+    });
+
+    it('reports the section once when a pre-0.24 document declares both', () => {
+      const diagnostics = validateSpec(policyDoc(ENGINE, '0.23'));
+
+      expect(codes(diagnostics)).toEqual([DIAGNOSTIC_CODES.notSupported]);
+      expect(paths(diagnostics)).toEqual(['gateways']);
+    });
+
+    it('refuses a policy engine with no policies or an empty policy list', () => {
+      for (const engine of [{}, { policies: [] }]) {
+        const diagnostics = validateSpec(policyDoc(engine));
+
+        expect(codes(diagnostics)).toEqual([DIAGNOSTIC_CODES.gatewayPolicyEngineEmpty]);
+        expect(paths(diagnostics)).toEqual(['gateways.tools.policyEngine']);
+      }
+    });
+
+    it('refuses a mode outside the enforcement vocabulary by name', () => {
+      const diagnostics = validateSpec(policyDoc({ ...ENGINE, mode: 'dry-run' }));
+
+      expect(codes(diagnostics)).toEqual([DIAGNOSTIC_CODES.gatewayPolicyMode]);
+      expect(paths(diagnostics)).toEqual(['gateways.tools.policyEngine.mode']);
+    });
+
+    it('refuses a validation mode outside the vocabulary by name', () => {
+      const diagnostics = validateSpec(policyDoc({ ...ENGINE, validationMode: 'warn' }));
+
+      expect(codes(diagnostics)).toEqual([DIAGNOSTIC_CODES.gatewayPolicyValidationMode]);
+      expect(paths(diagnostics)).toEqual(['gateways.tools.policyEngine.validationMode']);
+    });
+
+    it('accepts a PascalCase policy name and refuses one the platform would reject', () => {
+      for (const name of ['bad-name', '9Refund', 'R'.repeat(49)]) {
+        const diagnostics = validateSpec(
+          policyDoc({ policies: [{ name, statement: 'permit(principal, action, resource);' }] }),
+        );
+
+        expect(codes(diagnostics), name).toEqual([DIAGNOSTIC_CODES.gatewayPolicyName]);
+        expect(paths(diagnostics), name).toEqual(['gateways.tools.policyEngine.policies[0].name']);
+      }
+    });
+
+    it('refuses two policies that share a name', () => {
+      const policy = { name: 'RefundLimit', statement: 'permit(principal, action, resource);' };
+      const diagnostics = validateSpec(policyDoc({ policies: [policy, policy] }));
+
+      expect(codes(diagnostics)).toEqual([DIAGNOSTIC_CODES.gatewayPolicyDuplicate]);
+      expect(paths(diagnostics)).toEqual(['gateways.tools.policyEngine.policies[1].name']);
+    });
+
+    it('refuses a statement that uses a placeholder the emitter cannot resolve', () => {
+      const diagnostics = validateSpec(
+        policyDoc({
+          policies: [
+            {
+              name: 'RefundLimit',
+              statement:
+                'permit(principal, action, resource == AgentCore::Gateway::"{{gatewayArn}}" && context.account == "{{accountId}}");',
+            },
+          ],
+        }),
+      );
+
+      expect(codes(diagnostics)).toEqual([DIAGNOSTIC_CODES.gatewayPolicyPlaceholder]);
+      expect(paths(diagnostics)).toEqual(['gateways.tools.policyEngine.policies[0].statement']);
+      expect(diagnostics[0]?.message).toContain("'{{accountId}}'");
+    });
+
+    it('refuses an unbalanced placeholder wrapper in a statement', () => {
+      const diagnostics = validateSpec(
+        policyDoc({
+          policies: [
+            {
+              name: 'RefundLimit',
+              statement:
+                'permit(principal, action, resource == AgentCore::Gateway::"{{gatewayArn}");',
+            },
+          ],
+        }),
+      );
+
+      expect(codes(diagnostics)).toEqual([DIAGNOSTIC_CODES.gatewayPolicyPlaceholder]);
+      expect(diagnostics[0]?.message).toContain('unbalanced');
+    });
+
+    it('accepts a statement with repeated gatewayArn placeholders and none at all', () => {
+      expect(
+        validateSpec(
+          policyDoc({
+            policies: [
+              {
+                name: 'Scoped',
+                statement:
+                  'permit(principal, action, resource == AgentCore::Gateway::"{{gatewayArn}}") when { resource == AgentCore::Gateway::"{{gatewayArn}}" };',
+              },
+              { name: 'Unscoped', statement: 'forbid(principal, action, resource);' },
+            ],
+          }),
+        ),
+      ).toEqual([]);
+    });
   });
 });
 

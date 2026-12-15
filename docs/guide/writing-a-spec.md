@@ -12,8 +12,8 @@ flags, every enum - is generated from the JSON Schema and lives at the
 Top-level keys, in the order the schema declares them:
 
 ```text
-specVersion  project  types  models  prompts  tools  stores  retrievers
-agents  guardrails  decisions  memory  deployments  evals  pipelines
+specVersion  project  types  models  prompts  tools  stores  retrievers  knowledgeBases
+gateways  agents  guardrails  decisions  memory  deployments  evals  pipelines  observability
 ```
 
 ## `project`
@@ -499,6 +499,69 @@ read the path it took, including a `default` fallthrough.
 A pipeline served over HTTP needs a final `emit`, and `validate` does not check for its
 absence - `gen` fails with an internal error instead. See
 [getting started](getting-started.md#_4-add-a-pipeline).
+
+## `gateways`
+
+A gateway federation puts existing tools behind one managed Amazon Bedrock AgentCore
+Gateway endpoint (spec `0.24`, AWS only). From spec `0.40` a gateway can also attach a
+managed Cedar policy engine (`gateways[].policyEngine`) that evaluates every tool call
+crossing the gateway. The authorizer still authenticates the caller; Cedar authorizes the
+authenticated principal's action on the gateway:
+
+```yaml
+gateways:
+  support_tools:
+    authorizer:
+      kind: jwt
+      discoveryUrl: https://login.example.com/.well-known/openid-configuration
+      audience: [support-agent]
+    policyEngine:
+      mode: log-only           # log-only (default) | enforce
+      validationMode: fail-on-any-findings  # default; or ignore-all-findings
+      policies:
+        - name: RefundLimit
+          description: Refunds above 1000 need a human
+          statement: |
+            permit(principal,
+              action == AgentCore::Action::"refund_target___process_refund",
+              resource == AgentCore::Gateway::"{{gatewayArn}}")
+            when {
+              context.input.amount < 1000
+            };
+    targets:
+      - name: refund_target
+        kind: openApiSchema
+        openApiSchema:
+          uri: s3://acme-tools/refund.openapi.json
+```
+
+The statement is the author's Cedar text. `{{gatewayArn}}` is the only placeholder
+accepted; each emitter replaces it with the generated gateway ARN reference so the gateway
+is created before the policy and no ARN is written twice. `mode: log-only` (the default)
+maps to `LOG_ONLY` and records decisions without denying calls; `mode: enforce` maps to
+`ENFORCE`. `validationMode` maps to `FAIL_ON_ANY_FINDINGS` (the default) or
+`IGNORE_ALL_FINDINGS`. Policy names must be a letter followed by letters, digits or
+underscores, at most 48 characters, and unique within the engine.
+
+The principal, action and resource values AgentCore supplies to Cedar depend on the gateway
+declaration:
+
+| Cedar element | Value for an AgentCore gateway | Notes |
+| --- | --- | --- |
+| `principal` | `AgentCore::OAuthUser` for a `jwt` gateway; `AgentCore::IamEntity` for an `awsIam` gateway | A policy written for one principal type does not apply to the other. The gateway authorizer still authenticates the caller. |
+| `action` | `AgentCore::Action::"<target>___<tool>"` | The target is the gateway target and the tool is an operation or MCP tool it exposes. Inspect the gateway's tool schema after the target exists if the rendered name differs. |
+| `resource` | `AgentCore::Gateway::"<gateway-arn>"` | Use `{{gatewayArn}}` in the spec so the emitter generates the ARN reference. |
+| `context` | The call context, including `context.input` | Statements may inspect call input; keep secrets and sensitive input out of policy descriptions and logs. |
+
+No Cedar policy is translated from `PolicyExpr`: a local tool's `auth` and an agent's
+`humanInTheLoop.when` still run in the generated runtime. Both the OpenTofu gateway module
+(provider `~> 6.50`) and the CDK gateway construct render the engine, its policies and the
+gateway attachment. Refusals are named: an engine with no policies
+(`spec/gateway-policy-engine-empty`), an invalid `mode`
+(`spec/gateway-policy-mode`) or `validationMode`
+(`spec/gateway-policy-validation-mode`), an invalid policy name
+(`spec/gateway-policy-name`), a duplicate name (`spec/gateway-policy-duplicate`) and a
+placeholder other than `{{gatewayArn}}` (`spec/gateway-policy-placeholder`).
 
 ## `evals`
 

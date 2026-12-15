@@ -18,6 +18,7 @@ import type {
   DeploymentIngress,
   DeploymentTarget,
   GatewayAuthorizerShape,
+  GatewayPolicyEngineShape,
   GatewayTargetShape,
   GuardrailEngine,
   GuardrailShape,
@@ -274,6 +275,8 @@ export interface DeployGateway {
   description?: string;
   authorizer: GatewayAuthorizerShape;
   targets: GatewayTargetShape[];
+  /** The Cedar policy engine attached to this gateway, when the spec declares one. */
+  policyEngine?: GatewayPolicyEngineShape;
   /**
    * The environment variable this gateway's URL is projected into for every runtime that
    * declares `runtime.gateway`. Derived here so the module and the runtime cannot spell
@@ -518,6 +521,7 @@ export function buildDeployPlan(ir: IR): DeployPlan {
         cloud: 'aws',
       };
       if (gateway.description !== undefined) planned.description = gateway.description;
+      if (gateway.policyEngine !== undefined) planned.policyEngine = gateway.policyEngine;
       return planned;
     })
     .sort((left, right) => compare(left.id, right.id));

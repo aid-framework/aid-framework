@@ -225,6 +225,27 @@ A managed MCP gateway: the cloud hosts the endpoint, the targets behind it are f
 | `description` | `string` | no | What this gateway is for. Carried to the resource's `Description`, which the CloudFormation reference caps at 200 characters. |
 | `authorizer` | `gatewayAuthorizer` | yes | — |
 | `targets` | array of `gatewayTarget` | yes | The federated tool targets this gateway fronts. Every kind is one target under the gateway's `Mcp` configuration, so a single shape carries them all. |
+| `policyEngine` | `gatewayPolicyEngine` | no | — |
+
+## `gatewayPolicyEngine`
+
+A Cedar policy engine attached to this gateway, from spec v0.40. AgentCore Policy evaluates every tool call that crosses the gateway and applies default-deny with forbid-wins semantics. The engine and its policies are rendered beside the gateway in both the OpenTofu module and the CDK construct; `mode: log-only` (the default) records decisions without blocking while `enforce` applies them. Policies are authored explicitly in Cedar and are not translated from `PolicyExpr`: `auth` on a local tool still runs in the generated runtime. A policy written for a `jwt` gateway must use `AgentCore::OAuthUser` principals, and one written for an `awsIam` gateway must use `AgentCore::IamEntity`; the gateway authorizer still authenticates the caller.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `mode` | `log-only`, `enforce` | no | Enforcement mode. `log-only` (the default) maps to `LOG_ONLY` and records policy decisions without denying calls, which is the safe rollout path; `enforce` maps to `ENFORCE` and denies calls no policy permits. |
+| `validationMode` | `fail-on-any-findings`, `ignore-all-findings` | no | How Cedar analyzer findings are handled when a policy is created. `fail-on-any-findings` (the default) maps to `FAIL_ON_ANY_FINDINGS` and refuses creation when the analyzer reports anything; `ignore-all-findings` maps to `IGNORE_ALL_FINDINGS` and creates the policy anyway. |
+| `policies` | array of `gatewayPolicy` | yes | The Cedar policies the engine evaluates, at least one. Each policy's statement may use the `&#123;&#123;gatewayArn&#125;&#125;` placeholder for the gateway's own ARN; the emitter substitutes the generated ARN reference so no ARN is written twice. No other placeholder is accepted. |
+
+## `gatewayPolicy`
+
+One Cedar policy in a gateway policy engine. The policy name follows the AgentCore policy-name rule (a letter followed by letters, digits or underscores, at most 48 characters) and is unique within the engine; statements are the author's responsibility and are passed to the platform verbatim apart from the `&#123;&#123;gatewayArn&#125;&#125;` substitution.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | `string` | yes | The policy name. Must start with a letter and contain only letters, digits and underscores, at most 48 characters. Unique within this policy engine. |
+| `description` | `string` | no | What this policy decides. Carried to the policy resource's description; keep secrets and sensitive call data out of it. |
+| `statement` | `string` | yes | The Cedar policy statement, non-empty. Reference the gateway with `&#123;&#123;gatewayArn&#125;&#125;`; the emitter replaces it with the generated gateway ARN so the resource ordering creates the gateway first. `AgentCore::Action::"&lt;Target&gt;___&lt;tool&gt;"` names a gateway tool. A `&#123;&#123;...&#125;&#125;` token other than `&#123;&#123;gatewayArn&#125;&#125;` is refused by `spec/gateway-policy-placeholder`. |
 
 ## `gatewayAuthorizer`
 

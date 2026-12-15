@@ -93,6 +93,7 @@ export const SUPPORTED_SPEC_VERSIONS = [
   '0.37',
   '0.38',
   '0.39',
+  '0.40',
 ] as const;
 
 export type SpecVersion = (typeof SUPPORTED_SPEC_VERSIONS)[number];
@@ -478,6 +479,16 @@ export const REFRESH_SCHEDULE_MIN_VERSION: SpecVersion = '0.23';
  */
 export const GATEWAY_MIN_VERSION: SpecVersion = '0.24';
 
+/**
+ * The first spec version that accepts `gateways[].policyEngine`.
+ *
+ * The policy engine and its Cedar policies are a nested construct inside an existing
+ * section, so `SECTION_MIN_VERSION` cannot see them. A gateway without a policy engine is
+ * unchanged by the bump, while a pre-0.40 document that declares one is refused at the
+ * engine path rather than having its policies silently ignored.
+ */
+export const GATEWAY_POLICY_ENGINE_MIN_VERSION: SpecVersion = '0.40';
+
 /** The version gate for every provider id that arrived after the spec that introduced it. */
 const PROVIDER_MIN_VERSIONS: Readonly<Record<string, SpecVersion>> = {
   google: GOOGLE_PROVIDER_MIN_VERSION,
@@ -806,6 +817,7 @@ function scopeDiagnostics(
   knowledgeBaseDiagnostics(spec, diagnostics, reported);
   runtimeDiagnostics(spec, diagnostics, reported);
   gatewayDiagnostics(spec, diagnostics, reported);
+  gatewayPolicyEngineDiagnostics(spec, diagnostics, reported);
 }
 
 /**
@@ -2299,6 +2311,170 @@ function gatewayDiagnostics(
         }),
       );
       reported.add(JSON.stringify(path));
+    }
+  }
+}
+
+const GATEWAY_POLICY_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,47}$/;
+const GATEWAY_POLICY_MODES = new Set(['log-only', 'enforce']);
+const GATEWAY_POLICY_VALIDATION_MODES = new Set(['fail-on-any-findings', 'ignore-all-findings']);
+
+/**
+ * Cedar policy engines on managed gateways, from spec 0.40.
+ *
+ * The schema already states the shapes; this pass supplies the named refusals and the
+ * version gate, and suppresses the schema errors underneath a path it reports so one
+ * mistake produces one diagnostic. Statements are the author's own Cedar text, so the
+ * only statement rule here is the placeholder contract: `{{gatewayArn}}` is substituted
+ * by each emitter, and any other `{{...}}` token (or an unbalanced wrapper) would reach
+ * the platform literally and fail policy validation at apply time instead of here.
+ */
+function gatewayPolicyEngineDiagnostics(
+  spec: Record<string, unknown>,
+  diagnostics: Diagnostic[],
+  reported: Set<string>,
+): void {
+  const declared = typeof spec.specVersion === 'string' ? spec.specVersion : undefined;
+  const known =
+    declared !== undefined && (SUPPORTED_SPEC_VERSIONS as readonly string[]).includes(declared);
+  if (declared === undefined || !known) return;
+
+  const gateways = asRecord(spec.gateways);
+  for (const [id, rawGateway] of Object.entries(gateways)) {
+    const gateway = asRecord(rawGateway);
+    if (!Object.hasOwn(gateway, 'policyEngine')) continue;
+    const engineValue = gateway.policyEngine;
+    // A non-mapping engine is the schema's to refuse; naming fields inside it would
+    // describe a shape the author did not write.
+    if (engineValue === null || typeof engineValue !== 'object' || Array.isArray(engineValue)) {
+      continue;
+    }
+    const enginePath: DiagnosticPath = ['gateways', id, 'policyEngine'];
+
+    if (!specVersionAtLeast(declared, GATEWAY_POLICY_ENGINE_MIN_VERSION)) {
+      // A pre-0.24 document has already been told the section needs 0.24; hearing the
+      // nested version as well would name a second bump for one construct.
+      if (!alreadyReported(['gateways'], reported)) {
+        diagnostics.push(
+          errorDiagnostic({
+            code: DIAGNOSTIC_CODES.notSupported,
+            message: `'gateways.${id}.policyEngine' requires specVersion ${GATEWAY_POLICY_ENGINE_MIN_VERSION}, but this specification declares version ${declared}`,
+            path: enginePath,
+            hint: `set specVersion: "${GATEWAY_POLICY_ENGINE_MIN_VERSION}"; a specification without a gateway policy engine is unchanged by the bump`,
+          }),
+        );
+      }
+      reported.add(JSON.stringify(enginePath));
+      continue;
+    }
+
+    const engine = asRecord(engineValue);
+
+    if (
+      engine.mode !== undefined &&
+      (typeof engine.mode !== 'string' || !GATEWAY_POLICY_MODES.has(engine.mode))
+    ) {
+      const path: DiagnosticPath = [...enginePath, 'mode'];
+      const described = typeof engine.mode === 'string' ? `'${engine.mode}'` : 'a non-string value';
+      diagnostics.push(
+        errorDiagnostic({
+          code: DIAGNOSTIC_CODES.gatewayPolicyMode,
+          message: `gateway '${id}' policy engine declares mode ${described}, which is not an enforcement mode`,
+          path,
+          hint: 'use `log-only` to record decisions without enforcing them, or `enforce` to apply them',
+        }),
+      );
+      reported.add(JSON.stringify(path));
+    }
+
+    if (
+      engine.validationMode !== undefined &&
+      (typeof engine.validationMode !== 'string' ||
+        !GATEWAY_POLICY_VALIDATION_MODES.has(engine.validationMode))
+    ) {
+      const path: DiagnosticPath = [...enginePath, 'validationMode'];
+      const described =
+        typeof engine.validationMode === 'string'
+          ? `'${engine.validationMode}'`
+          : 'a non-string value';
+      diagnostics.push(
+        errorDiagnostic({
+          code: DIAGNOSTIC_CODES.gatewayPolicyValidationMode,
+          message: `gateway '${id}' policy engine declares validationMode ${described}, which is not a policy validation mode`,
+          path,
+          hint: 'use `fail-on-any-findings` (the default) or `ignore-all-findings`',
+        }),
+      );
+      reported.add(JSON.stringify(path));
+    }
+
+    const policies = engine.policies;
+    if (!Array.isArray(policies) || policies.length === 0) {
+      diagnostics.push(
+        errorDiagnostic({
+          code: DIAGNOSTIC_CODES.gatewayPolicyEngineEmpty,
+          message: `gateway '${id}' declares a policy engine with no policies`,
+          path: enginePath,
+          hint: 'declare at least one policy with a `name` and a Cedar `statement`, or remove `policyEngine`',
+        }),
+      );
+      reported.add(JSON.stringify(enginePath));
+      continue;
+    }
+
+    const seen = new Map<string, number>();
+    for (const [index, rawPolicy] of policies.entries()) {
+      const policy = asRecord(rawPolicy);
+      const name = policy.name;
+      const namePath: DiagnosticPath = [...enginePath, 'policies', index, 'name'];
+      if (typeof name !== 'string' || !GATEWAY_POLICY_NAME_PATTERN.test(name)) {
+        diagnostics.push(
+          errorDiagnostic({
+            code: DIAGNOSTIC_CODES.gatewayPolicyName,
+            message:
+              typeof name === 'string'
+                ? `gateway '${id}' declares policy name '${name}', which is not a valid policy name`
+                : `gateway '${id}' declares a policy at position ${index} with no valid name`,
+            path: namePath,
+            hint: 'a policy name starts with a letter, contains only letters, digits and underscores, and is at most 48 characters',
+          }),
+        );
+        reported.add(JSON.stringify(namePath));
+      } else if (seen.has(name)) {
+        diagnostics.push(
+          errorDiagnostic({
+            code: DIAGNOSTIC_CODES.gatewayPolicyDuplicate,
+            message: `gateway '${id}' declares policy name '${name}' more than once; one engine identifies a policy by its name`,
+            path: namePath,
+            hint: 'give each policy a distinct `name`; two identical names collide at apply time',
+          }),
+        );
+      } else {
+        seen.set(name, index);
+      }
+
+      const statement = policy.statement;
+      if (typeof statement !== 'string' || statement.length === 0) continue;
+      const unknown = new Set<string>();
+      for (const match of statement.matchAll(/\{\{[^{}]*\}\}/g)) {
+        if (match[0] !== '{{gatewayArn}}') unknown.add(match[0]);
+      }
+      const remainder = statement.split('{{gatewayArn}}').join('');
+      const unbalanced = remainder.includes('{{') || remainder.includes('}}');
+      if (unknown.size === 0 && unbalanced === false) continue;
+      const statementPath: DiagnosticPath = [...enginePath, 'policies', index, 'statement'];
+      diagnostics.push(
+        errorDiagnostic({
+          code: DIAGNOSTIC_CODES.gatewayPolicyPlaceholder,
+          message:
+            unknown.size > 0
+              ? `gateway '${id}' policy statement uses placeholder ${[...unknown].map((token) => `'${token}'`).join(', ')}, which the emitter cannot resolve`
+              : `gateway '${id}' policy statement has an unbalanced '{{' or '}}' placeholder`,
+          path: statementPath,
+          hint: 'the only placeholder a policy statement may use is `{{gatewayArn}}`, which each emitter replaces with the gateway ARN reference',
+        }),
+      );
+      reported.add(JSON.stringify(statementPath));
     }
   }
 }

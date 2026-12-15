@@ -146,6 +146,23 @@ const GW = {
         },
         { id: 'search', source: { kind: 'mcpServer', endpoint: 'https://mcp.example.com/mcp' } },
       ],
+      policyEngine: {
+        mode: 'enforce',
+        validationMode: 'fail-on-any-findings',
+        policies: [
+          {
+            name: 'OrderLimit',
+            description: 'Orders above 100 need a human',
+            statement:
+              'permit(principal, action == AgentCore::Action::"orders___create_order", resource == AgentCore::Gateway::"{{gatewayArn}}") when { context.input.amount < 100 };',
+          },
+          {
+            name: 'DenyDelete',
+            statement:
+              'forbid(principal, action == AgentCore::Action::"orders___delete_order", resource == AgentCore::Gateway::"{{gatewayArn}}");',
+          },
+        ],
+      },
       envName: 'AID_GATEWAY_TOOLS_URL',
       runtimes: [],
       cloud: 'aws',
@@ -1927,6 +1944,7 @@ describe('the validate fixture', () => {
     expect(app).toContain("require('../../generated/cdk/container.cjs')");
     expect(app).toContain("require('../../generated/cdk/batch.cjs')");
     expect(app).toContain("require('../../generated/cdk/edge.cjs')");
+    expect(app).toContain("require('../../generated/cdk/gateway.cjs')");
     expect(app).toContain("require('../../generated/cdk/knowledge-base.cjs')");
     expect(app).toContain("path.join(here, 'context.json')");
   });
