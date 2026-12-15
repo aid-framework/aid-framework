@@ -32,6 +32,7 @@ import {
   isProposalPage,
   MARKDOWN_ROOTS,
   proposalStatus,
+  retiredClaims,
   roadmapStatus,
   roadmapTable,
   sourceCodeAnnotation,
@@ -828,6 +829,24 @@ for (const file of documents) {
       claim.line,
       `cites \`${claim.token}\`, which the spec schema does not admit: \`${field}\` is not a field of ${where}, ${available}`,
     );
+  }
+}
+
+/**
+ * Every statement a later release retired is absent from the live guides.
+ *
+ * The migration guide, the spec changelog and the RFCs are historical records and must be
+ * allowed to quote the old wording; a guide a delivery engineer follows today must not.
+ * The phrases are matched line by line so the failure names the line to rewrite.
+ */
+const HISTORICAL_RECORDS = new Set(['docs/migration.md', 'docs/reference/spec-changelog.md']);
+for (const file of documents) {
+  if (isProposalPage(file) || HISTORICAL_RECORDS.has(file)) continue;
+  const text = read(file);
+  if (text === undefined) continue;
+  for (const claim of retiredClaims(text)) {
+    claimsChecked += 1;
+    fail(file, claim.line, `${claim.id}: ${claim.message}`);
   }
 }
 

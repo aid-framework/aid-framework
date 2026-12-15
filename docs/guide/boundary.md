@@ -53,16 +53,22 @@ such as an alert whose metrics nobody exports.
 The rest of the table is configuration. These four are work, and they are the ones a security
 review will ask about first.
 
-### Identity: the gate checks the declaration, not the token
+### Identity: generated for OIDC, or named as a component
 
-AID generates one dependency, `current_principal`, and its default principal is anonymous and
-unauthenticated. `identity.verifiedBy` names the entry point that replaces it. The enterprise
-profile refuses a deployment that names an identity but not a verifier, so the claim is a
-documented responsibility with a place to put the answer — not an implied feature.
+`identity.verifiedBy` has two forms, and the enterprise profile requires one of them.
+`verifiedBy: aid` (spec `0.35`) asks `py-fastapi` to generate the check: the runtime's
+`JwksVerifier` fetches `identity.jwksUri`, verifies the signature over the allowed OIDC
+algorithms, and compares `iss`, `aud` and `exp`, so `current_principal` returns a `Principal`
+instead of the anonymous default. Any other value names a component you provide at the
+gateway, in `app/business/`, or in a service; AID generates no verification for that form.
 
-- **You provide:** token verification, in `app/business/`, wired through the dependency.
-- **If you provide nothing:** every request reaches the agent as an anonymous principal. A
-  policy that requires a caller refuses the request, which is safe and also useless.
+- **You provide:** the verifier when `verifiedBy` names a component; with `verifiedBy: aid`, the
+  trust decision — the build checks that `jwksUri` is declared and `https`, not that it is the
+  tenant you meant.
+- **If you provide nothing:** with a named component every request reaches the agent as an
+  anonymous principal and a policy that requires a caller refuses; with `verifiedBy: aid`, any
+  unexpired token the declared issuer signs for the declared audience, under an allowed OIDC
+  algorithm, is accepted.
 - **Read next:** [the delivery playbook](./delivery.md#the-enterprise-checklist), and the
   identity row of the [spec reference](../reference/spec.md#top-level-keys).
 
@@ -93,20 +99,23 @@ hint for tuning the next attempt.
 - **Read next:** [the delivery playbook](./delivery.md), which states the `standard` and
   `enterprise` positions side by side.
 
-### Durable state: the store holds the nonce, not the run
+### Durable state: the store holds the run, not only the nonce
 
-The `state` block names a database, and the generated route claims the checkpoint's nonce there,
-so a replay is refused across replicas and across restarts. The run itself is still carried by
-the checkpoint, and the generated route hands it back to the caller.
+The `state` block names a database. When it is declared, the generated app writes each paused
+run there under an app-owned `run_id`, and `POST /agents/runs/{run_id}/resume` claims the row
+in the same atomic write that reads it and continues the run across replicas and restarts. The
+store is not a queue and prunes expired rows opportunistically on the next save;
+`ir/state-retention` refuses retention shorter than the checkpoint window. The signed checkpoint
+still returns to the caller as well, so a client written against the hand-back shape keeps
+working.
 
-- **You provide:** the database, and persistence of the paused run if it must survive the
-  request that paused it.
-- **If you provide nothing:** under `enterprise` the document is refused. Under `standard` the
-  checkpoint is signed but replayable only by the process that issued it, and
-  `ir/resume-replay-weak` says so at build time rather than leaving it to be discovered.
-- **Read next:** [Durable run state](../features.md#durable-run-state) on the features page,
-  which is where a construct that is declared and gated but not generated is listed rather than
-  counted.
+- **You provide:** the database, its backups, and someone watching how much a table that does
+  not sweep itself is holding.
+- **If you provide nothing:** under `enterprise` a writing or pausing agent with no `state` is
+  refused (`ir/agents-state-store`); under `standard` the checkpoint is signed but replay
+  protection exists only in the process that issued it, and `ir/resume-replay-weak` says so at
+  build time rather than leaving it to be discovered.
+- **Read next:** [Durable run state](../features.md#durable-run-state) on the features page.
 
 ## The reviewer checklist
 

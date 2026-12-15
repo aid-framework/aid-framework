@@ -252,17 +252,18 @@ enforces, so a pair it does not list is refused at plan time with a named diagno
 
 - **Not a runtime platform.** There is no proxy and no hosted control plane. The emitted app
   is plain FastAPI or Next.js beside a small runtime library.
-- **Not your identity provider.** No token verification is generated. An agent route resolves
-  the caller through one `current_principal` dependency whose default principal is anonymous
-  and unauthenticated, so a policy that requires a signed-in caller refuses rather than
-  trusts; `identity.verifiedBy` names the entry point that replaces the dependency, and until
-  it does, the enterprise profile's identity requirement is a declared responsibility rather
-  than a generated check.
-- **Not a durable run store.** A paused agent hands its signed, expiring checkpoint back to
-  the caller, so keeping it — and deciding where — is the application's job. Under
-  `enterprise` the gate refuses a pausable agent with no signing key and no replay guard;
-  under `standard` the replay limit is stated in the [delivery playbook](guide/delivery.md)
-  rather than implied away.
+- **Not your identity provider.** AID does not run an identity provider, and token
+  verification is generated only when `identity.verifiedBy: aid` asks `py-fastapi` for the
+  OIDC/JWKS check. Without it, `current_principal` stays anonymous until your own component or
+  gateway populates it, so a policy that requires a signed-in caller refuses rather than trusts
+  — and the build checks the declared `jwksUri`, not that it is the tenant you meant.
+- **Not a durable run store.** When a spec declares a `state` store, the generated app writes
+  a paused run there under a `run_id` and resumes it by id across replicas and restarts;
+  without one, a paused agent hands its signed, expiring checkpoint back to the caller, and
+  replay protection is only the process that issued it. The store is not a queue and does not
+  sweep expired rows. Under `enterprise` the gate refuses a pausable agent with no signing key
+  and no replay guard; under `standard` the limit is stated in the
+  [delivery playbook](guide/delivery.md) rather than implied away.
 - **Not every target on every cloud.** Unsupported pairs are refused rather than
   approximated, and the generated matrix says which pairs exist today.
 - **Not a no-code builder.** Prompts, tool bodies and business rules are yours. The

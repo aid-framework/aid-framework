@@ -43,12 +43,13 @@
  * the store the spec's `state` points at, so a replay is refused by every replica rather
  * than only by the worker that issued the checkpoint.
  *
- * What this does *not* do is decide *who* may resume. No token verification is generated:
- * the app still expects the deployment to authenticate the caller in front of it. What the
- * profile refuses is the unsigned and the replayable case -- `profile: enterprise` makes
- * both errors (`ir/resume-unsigned`, `ir/resume-replay-weak`) and `profile: standard` warns
- * about both, because an unsigned checkpoint is only ever as good as the endpoint that
- * accepts it.
+ * What this does *not* do is decide *who* may resume: the resume route trusts the checkpoint,
+ * not a caller identity. Where the spec writes `identity.verifiedBy: aid`, the generated
+ * `current_principal` verifies an OIDC token before the route runs; otherwise the deployment
+ * still has to authenticate the caller in front of it. What the profile refuses is the
+ * unsigned and the replayable case -- `profile: enterprise` makes both errors
+ * (`ir/resume-unsigned`, `ir/resume-replay-weak`) and `profile: standard` warns about both,
+ * because an unsigned checkpoint is only ever as good as the endpoint that accepts it.
  *
  * ## A declared `state` store moves the body from the caller to the app
  *
