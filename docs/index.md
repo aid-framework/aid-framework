@@ -3,12 +3,15 @@ layout: home
 
 hero:
   name: AID Framework
-  text: One YAML spec. A production AI service.
-  tagline: Build one governed AI service, then repeat it per customer without forking. One declarative spec compiles to FastAPI or Next.js code you own, and build-time gates refuse an unsafe or impossible spec before any code exists.
+  text: One YAML spec. Governed AI agents, at any scale.
+  tagline: The open framework for building, governing and operating AI agents. One declarative spec compiles to FastAPI or Next.js code you own, with build-time gates, composable packs, safe overlays and fleet-wide visibility built in. Refuse unsafe or impossible designs before any code exists — from a single service to a whole fleet.
   actions:
     - theme: brand
       text: Start in 60 seconds
       link: /guide/getting-started
+    - theme: alt
+      text: Delivery playbook
+      link: /guide/delivery
     - theme: alt
       text: See what ships
       link: /features
@@ -18,17 +21,21 @@ hero:
 
 features:
   - title: Impossible specs are refused, not debugged
-    details: You find out at build time, not in production. Streaming on a target that cannot stream, a batch deployment with no pipeline, a cloud and target with no module — each is a named diagnostic with the fix.
-  - title: Know what a run costs before you ship it
-    details: A model alias resolves to one pinned id, never a floating vendor default, and a cost profile prices every call so the budget gate compares the declared ceiling with the recorded total.
-  - title: A prompt path with no guardrail is a build error
-    details: The security gate refuses an HTTP route that passes caller text to a prompt when no declared guardrail has an input stage, so the missing control is caught at generation time instead of during an incident review. It does not detect injection itself; the guardrail you declare does that. An agent that can pause gets a signed, expiring checkpoint, and a policy that needs a signed-in caller refuses the anonymous default rather than trusting it. Your own authentication in front of the app is still yours to wire, `identity.verifiedBy` names who does it, and the delivery playbook says so.
+    details: You find out at build time, not in production. Streaming on a target that cannot stream, a route with no guardrail, a cloud and target with no module — each is a named diagnostic with the fix.
+  - title: One reviewed base, bounded overlays
+    details: Deployments differ only along paths the base explicitly opens, within declared bounds. Weakening a control is refused unless the base marks it, and removing a CI-gating eval is refused outright. Resolved specs are committed beside each overlay and checked for drift.
+  - title: Composable packs for shared capabilities
+    details: Versioned packs bundle prompts, guardrails, eval starters and fixtures composed at the spec layer, with a content-hash lockfile. Reuse them across projects and see which ones are stale — or would inherit a stricter gate — before upgrading.
+  - title: Enterprise controls, with an evidence-ready review pack
+    details: Enterprise profile gates identity, residency, audit, private network, approvals and durable state; many are generated, including OIDC verification and run state. aid review separates what the build proved from what the platform must confirm, and --evidence records machine-verified and operator-attested checks.
   - title: Evals gate like tests
-    details: A quality or spend regression fails the build, not a dashboard. An eval declares a regression budget over a dataset, and `aid eval --compare` exits non-zero when either allowance is exceeded.
+    details: A quality or spend regression fails the build, not a dashboard. Traces become curated datasets, and aid eval --compare refuses a candidate outside the declared allowance or missing its approval record.
   - title: Infrastructure from the same spec
-    details: The cloud you already use, written for you. A deployment plan emits OpenTofu for AWS or GCP beside a Dockerfile and generated CI, byte-asserted against fixtures and validated with tofu in CI.
+    details: Dockerfile, OpenTofu for AWS or GCP, or a Helm chart for Kubernetes, byte-asserted and validated in CI — plus the generated CI job that re-runs the gates and evals.
+  - title: Know what a run costs before you ship it
+    details: Every model alias pins one id and a cost profile, budgets are enforced per invocation, and aid report compares cost, latency, errors and eval baselines across every deployment.
   - title: You keep the app
-    details: Output is ordinary FastAPI or Next.js code. The generator owns app/generated/, never touches app/business/ after seeding it, and a manifest of hashes makes drift visible. No server to adopt, no request proxy.
+    details: Output is ordinary FastAPI or Next.js code. The generator owns app/generated/, never touches app/business/ after seeding it, and a manifest of hashes makes drift visible. No server to adopt, no request proxy, no lock-in.
 ---
 
 ## What goes in, what comes out
@@ -151,17 +158,37 @@ $ aid fleet
 The resolved spec is committed, so a customer's differences are a diff against a reviewed
 base rather than a fork of it.
 
-## Built for
+## Built for teams building AI agents at scale
 
-- **Mid-size teams.** `profile: standard`, managed services, default budgets, and the
-  [`support-copilot` golden path](reference/cli.md#init) that passes every gate as it lands.
-- **Enterprise.** `profile: enterprise` turns the controls into requirements: an identity
-  block whose `verifiedBy` names the entry point that verifies the token, a private network,
-  an audit sink, a pinned region, a checkpoint signing key, change approvals, and
-  [one overlay per customer](walkthroughs/overlays-and-fleet.md) so one reviewed base stays
-  the only source of truth. All of those are gated, and all but two are generated: a private
-  network is a requirement you declare that [selects no module](guide/boundary.md), and token
-  verification is yours to wire.
+- **Teams building their first agent.** `profile: standard`, managed services, default
+  budgets, and the [`support-copilot` golden path](reference/cli.md#init) that passes every
+  gate as it lands.
+- **Platform teams operating many agents.** Bounded overlays per deployment, a
+  [portfolio manifest](guide/portfolio.md) for every project, [composable packs](guide/packs.md)
+  for shared prompts, guardrails and evals, and fleet reporting across gate status, stale
+  specs, cost and evals.
+- **Enterprise platforms.** `profile: enterprise` turns the controls into requirements:
+  identity (with a generated OIDC/JWKS verifier when `verifiedBy: aid`), a private network,
+  an audit sink, a pinned region, a checkpoint signing key, change approvals and durable
+  state, and [one overlay per deployment](walkthroughs/overlays-and-fleet.md) so one reviewed
+  base stays the only source of truth. The [support tiers guide](guide/support-tiers.md)
+  states the enterprise reference stack, what stays yours, and Azure via AKS and Helm.
+
+## From one service to a whole fleet
+
+| Stage | Command | What it gives you |
+| --- | --- | --- |
+| Start from a proven shape | `aid init desk --template enterprise-approvals` | A gated base spec plus a project kit and a first deployment overlay |
+| Reuse shared capabilities | `aid pack resolve app/app.spec.yaml --packs pii-guardrails@1.0.0 --out app/app.composed.yaml` | Versioned prompts, guardrails, eval starters and fixtures merged at the spec layer with a lockfile |
+| Tailor each deployment | `aid resolve customers/acme.yaml --out customers/acme.spec.yaml` | A committed, reviewable deployment spec that only opened paths can change |
+| See the whole fleet | `aid fleet --portfolio aid.portfolio.yaml` | One row per project and deployment, with gate status, stale resolved specs, pack staleness and measured cost and evals |
+| Prove enterprise controls | `aid review customers/acme.spec.yaml --evidence app/evidence.yaml` | Build-proved claims separated from machine-verified and operator-attested evidence |
+| Improve without surprises | `aid report artifacts`, `aid eval --compare accepted.json --candidate candidate.json` | Fleet cost, latency, errors and eval baselines; promotion only through a passing gate and a recorded approval |
+
+Read the [delivery playbook](guide/delivery.md) for the order of operations, the
+[portfolio guide](guide/portfolio.md) for many projects, the [packs guide](guide/packs.md)
+for shared capabilities, and the [practice KPIs](guide/practice-kpis.md) for what to
+measure across a fleet.
 
 ## What the compiler writes for you
 
@@ -243,10 +270,14 @@ Seven npm packages and one on PyPI ship together at version **{{ AID_VERSION }}*
 
 ## Support
 
-AWS and GCP run `batch`, `container` and `serverless`; `edge` is AWS only. Model providers
-are `anthropic`, `bedrock`, `gemini`, `google`, `openai` and `openai-compatible`. The
-[support matrix](reference/support.md) is generated from the same declarations the compiler
-enforces, so a pair it does not list is refused at plan time with a named diagnostic.
+AWS and GCP run `batch`, `container` and `serverless`; `edge` is AWS only; Kubernetes
+workloads deploy through a cloud-neutral Helm chart on AKS, EKS or GKE. Azure is supported
+through `target: kubernetes` with `cloud: azure` and the `azure-monitor` audit sink. Model
+providers are `anthropic`, `bedrock`, `gemini`, `google`, `openai` and `openai-compatible`.
+The [support matrix](reference/support.md) is generated from the same declarations the
+compiler enforces, so a pair it does not list is refused at plan time with a named
+diagnostic. The [support tiers guide](guide/support-tiers.md) explains the enterprise
+reference stack and the TypeScript standard stack.
 
 ## What AID is not
 
@@ -295,7 +326,13 @@ you. The app keeps booting because it never depended on a control plane.
   measured against the accepted baseline, and a promotion needs a passing gate and a recorded
   approval.
 - Delivering it to a second customer? [Overlays and the fleet table](walkthroughs/overlays-and-fleet.md)
-  turns one base spec into one file per customer, and prints the table.
+  turns one base spec into one file per customer, and prints the table. For many projects,
+  see [Running a portfolio across projects](guide/portfolio.md) and [Composable packs](guide/packs.md).
+- Preparing for an enterprise security review? [Support tiers and enterprise coverage](guide/support-tiers.md)
+  and [What AID enforces, and what stays yours](guide/boundary.md) give the reference stack,
+  the evidence format and the boundary checklist; [Tenants and isolation](guide/tenancy.md)
+  covers shared-runtime questions and [Operating runbooks](guide/operations.md) the day-two
+  changes.
 - Want to know how each capability is used? [Usage](usage.md) is one worked example per
   family: the spec fragment, the files it generates, and the refusal that enforces it.
 - Want a worked example? [Support copilot](walkthroughs/support-copilot.md) walks a
