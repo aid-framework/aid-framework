@@ -1037,9 +1037,10 @@ customer artifacts following. `aid fleet` re-runs the gates over every resolved 
 trusting a cached verdict, so `ok` means "passes today". Nothing here contacts a server; the
 inventory is computed from the tree.
 
-`aid init <dir> --template support-copilot` and `--template enterprise-approvals` are the two
-shipped golden paths -- the first is a managed-retrieval support agent, the second an agent whose
-side-effecting tool stops for a human before it runs.
+`aid init <dir> --template standard` and `--template enterprise` are the generalized bases to
+specialize for your domain. `--template support-copilot` and `--template enterprise-approvals` are
+the two worked golden paths -- the first is a managed-retrieval support agent, the second an agent
+whose side-effecting tool stops for a human before it runs.
 
 What comes out:
 
@@ -1066,7 +1067,7 @@ Covers:
 - **A stated list of what a customer may change**
 - **One base spec, one file per customer**
 - **A fleet inventory computed from the tree**
-- **Two shipped golden paths**
+- **Generalized standard and enterprise bases, plus two worked golden paths**
 
 ## Authoring and inspection
 

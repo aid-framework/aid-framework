@@ -1,24 +1,26 @@
 /**
- * The golden-path templates `aid init --template <name>` scaffolds.
+ * The templates `aid init --template <name>` scaffolds.
  *
  * A template is a whole spec, not a fragment. `aid init` lowers it and runs every gate
  * before it writes anything, so a template that ships here is one `aid validate` and
  * `aid gen` accept on the day it ships; `templates.test.ts` re-checks both.
  *
- * The two differ by profile, and that difference is the point. `support-copilot` is the
- * mid-size golden path: managed defaults, one model, one prompt, one eval whose gate can
- * fail, and no infrastructure to name. `enterprise-approvals` is the enterprise one: an
- * identity provider, a private placement with declared-only egress, an audit sink with a
- * retention floor, durable state, and a human in the loop before the write.
- *
- * Both carry an `overridable` block, because a template is the base half of the overlay
- * workflow: `aid fleet` reads the block as the contract a per-customer overlay may move,
- * and refuses an overlay that exercises anything it does not list.
+ * `standard` and `enterprise` are the generalized bases: pick the profile, replace the
+ * prompt, route and eval cases with your domain, and keep the guards, budgets and overlay
+ * contract. `support-copilot` and `enterprise-approvals` remain the worked golden paths in
+ * a concrete domain. All four carry an `overridable` block, because a template is the base
+ * half of the overlay workflow: `aid fleet` reads the block as the contract a per-customer
+ * overlay may move, and refuses an overlay that exercises anything it does not list.
  */
 
 import { SPEC_VERSION_LATEST } from '@aid-framework/spec';
 
-export const TEMPLATE_NAMES = ['support-copilot', 'enterprise-approvals'] as const;
+export const TEMPLATE_NAMES = [
+  'standard',
+  'enterprise',
+  'support-copilot',
+  'enterprise-approvals',
+] as const;
 
 export type TemplateName = (typeof TEMPLATE_NAMES)[number];
 
@@ -29,6 +31,18 @@ export interface TemplateSummary {
 }
 
 export const TEMPLATE_SUMMARIES: readonly TemplateSummary[] = [
+  {
+    name: 'standard',
+    profile: 'standard',
+    summary:
+      'A generalized standard-profile base: one model, one prompt and pipeline, an agent, guardrails on both sides, and a starter eval to replace with your domain.',
+  },
+  {
+    name: 'enterprise',
+    profile: 'enterprise',
+    summary:
+      'A generalized enterprise-profile base: generated OIDC verification, private networking, audit, approvals, durable state, and a human-approved write tool.',
+  },
   {
     name: 'support-copilot',
     profile: 'standard',
@@ -45,6 +59,366 @@ export const TEMPLATE_SUMMARIES: readonly TemplateSummary[] = [
 
 export function isTemplateName(value: string): value is TemplateName {
   return (TEMPLATE_NAMES as readonly string[]).includes(value);
+}
+
+function isEnterpriseTemplate(name: TemplateName): boolean {
+  return name === 'enterprise' || name === 'enterprise-approvals';
+}
+
+function standardSpec(projectName: string): string {
+  return `specVersion: "${SPEC_VERSION_LATEST}"
+
+# A generalized standard-profile base. Replace the prompt text, route names and eval cases
+# with your domain; the guards, budgets and overlay contract are the starting shape.
+project:
+  name: ${projectName}
+  namespace: example.standard
+  description: A standard-profile base service with one prompt, an agent, guardrails on both sides and a CI-gated eval, ready to specialize for your domain.
+  targets:
+    - py-fastapi
+
+profile: standard
+
+overridable:
+  deployments.api.region:
+    from: [us-east-1, eu-west-1]
+  models.fast.modelId:
+    from: [gpt-4o-mini, gpt-4.1-mini]
+  agents.assistant_agent.maxCostBudget:
+    max: 0.05
+  evals.response_quality.gate.maxRegression:
+    max: 0.1
+
+types:
+  Answer:
+    kind: struct
+    fields:
+      text:
+        type: string
+        required: true
+
+models:
+  fast:
+    provider: openai
+    modelId: gpt-4o-mini
+    apiKeyEnv: OPENAI_API_KEY
+    capabilities: [json-schema, tools]
+    params:
+      temperature: 0.2
+      maxTokens: 256
+    costProfile: openai-gpt-4o-mini
+    limits:
+      maxInputTokens: 8192
+      maxOutputTokens: 256
+
+prompts:
+  assistant_instructions:
+    version: 1
+    model: fast
+    template: |
+      You are a task assistant. Follow the caller's instructions and say when a request is out of scope.
+    output:
+      kind: text
+  respond:
+    version: 1
+    model: fast
+    template: |
+      Answer the request below. Replace this prompt with the instructions for your domain.
+      Request: {{ request }}
+    variables:
+      request:
+        type: string
+        required: true
+    output:
+      kind: structured
+      schema: Answer
+
+agents:
+  assistant_agent:
+    name: Base assistant
+    instructions: assistant_instructions
+    model: fast
+    guardrails: [input_guard]
+    maxSteps: 4
+    maxCostBudget: 0.02
+
+guardrails:
+  input_guard:
+    stages: [input]
+    policies: [prompt-injection]
+    action: block
+    onFail:
+      message: The request looked like an attempt to override the assistant's instructions.
+      log: true
+  output_guard:
+    stages: [output]
+    policies: [pii-detect]
+    action: block
+    onFail:
+      message: The response carried personal data, so it was blocked.
+      log: true
+
+evals:
+  response_quality:
+    target: pipeline:handle_request
+    dataset:
+      source: file
+      uri: evals/base.json
+    metrics:
+      - kind: json-schema
+        schema: Answer
+    gate:
+      ci: true
+      maxRegression: 0.05
+
+pipelines:
+  handle_request:
+    description: Answer one request with the base prompt.
+    trigger:
+      http:
+        method: post
+        path: /respond
+    steps:
+      - generate:
+          prompt: respond
+          input:
+            request: "{{ event.request }}"
+          as: answer
+      - emit:
+          event: Answer
+
+deployments:
+  api:
+    target: container
+    cloud: aws
+    region: us-east-1
+    streaming: false
+    secrets: [OPENAI_API_KEY]`;
+}
+
+function enterpriseSpec(projectName: string): string {
+  return `specVersion: "${SPEC_VERSION_LATEST}"
+
+# A generalized enterprise-profile base. It declares the controls the profile gate
+# requires and keeps them as the starting shape; replace the prompt, tool, route and eval
+# cases with your domain.
+project:
+  name: ${projectName}
+  owner: platform-team
+  namespace: example.enterprise
+  description: An enterprise-profile base service with generated OIDC verification, private networking, audit, approvals, durable state and a human-approved write tool.
+  targets:
+    - py-fastapi
+
+profile: enterprise
+
+overridable:
+  deployments.prod.region:
+    from: [eu-central-1, us-east-1, ap-southeast-2]
+  models.fast.modelId:
+    from: [gpt-4o-mini, gpt-4.1-mini]
+  agents.assistant_agent.maxCostBudget:
+    max: 2.5
+  deployments.prod.audit.retentionDays:
+    max: 730
+
+types:
+  Answer:
+    kind: struct
+    fields:
+      text:
+        type: string
+        required: true
+  ChangeRequest:
+    kind: struct
+    fields:
+      summary:
+        type: string
+        required: true
+      approved:
+        type: boolean
+        required: true
+
+models:
+  fast:
+    provider: openai
+    modelId: gpt-4o-mini
+    capabilities: [json-schema, tools]
+    apiKeyEnv: OPENAI_API_KEY
+    costProfile: openai-gpt-4o-mini
+    limits:
+      maxInputTokens: 8192
+      maxOutputTokens: 512
+
+prompts:
+  assistant_instructions:
+    version: 1
+    model: fast
+    template: |
+      You are a task assistant. Explain what will happen before calling a write tool.
+    output:
+      kind: text
+  respond:
+    version: 2
+    model: fast
+    template: |
+      Answer the request below. Replace this prompt with the instructions for your domain.
+      Request: {{ request }}
+    variables:
+      request:
+        type: string
+        required: true
+    output:
+      kind: structured
+      schema: Answer
+
+tools:
+  apply_change:
+    description: Apply one approved change on behalf of the caller.
+    input: ChangeRequest
+    output: ChangeRequest
+    handler:
+      kind: business
+      symbol: apply_change
+    sideEffects: write
+    requiresConfirmation: true
+    auth: "isAuthenticated() and hasScope('app:write')"
+
+state:
+  kind: postgres
+  urlEnv: DATABASE_URL
+  ttlHours: 168
+  signingKeyEnv: AID_CHECKPOINT_KEY
+  checkpointTtlMinutes: 30
+
+agents:
+  assistant_agent:
+    name: Base enterprise assistant
+    owner: platform-team
+    dataClass: confidential
+    instructions: assistant_instructions
+    model: fast
+    tools: [apply_change]
+    guardrails: [input_guard]
+    maxSteps: 8
+    maxCostBudget: 2.5
+    state:
+      kind: postgres
+      urlEnv: DATABASE_URL
+      ttlHours: 24
+      signingKeyEnv: AID_CHECKPOINT_KEY
+      checkpointTtlMinutes: 30
+    humanInTheLoop:
+      when: "not hasRole('auto_approver')"
+      channel: change-review
+
+guardrails:
+  input_guard:
+    stages: [input]
+    policies: [pii-detect, prompt-injection]
+    action: block
+    onFail:
+      message: The request was rejected by the input guardrail.
+      log: true
+  output_guard:
+    stages: [output]
+    policies: [pii-detect]
+    action: block
+    onFail:
+      message: The response was rejected by the output guardrail.
+      log: true
+  tool_call_guard:
+    stages: [tool-call]
+    policies: [pii-detect]
+    action: block
+    tools: [apply_change]
+    onFail:
+      message: The tool call was rejected by the tool-call guardrail.
+      log: true
+
+observability:
+  trace: true
+  export: otlp
+  endpointEnv: OTEL_EXPORTER_OTLP_ENDPOINT
+  feedback:
+    signals:
+      rating:
+        kind: thumbs
+        description: Was this answer useful
+      correction:
+        kind: correction
+        description: The response the assistant should have produced
+      handoff:
+        kind: escalation
+        description: The request was escalated to a human
+    pii:
+      redact:
+        - request
+    retentionDays: 90
+    persistent: true
+
+evals:
+  response_quality:
+    target: pipeline:handle_request
+    dataset:
+      source: file
+      uri: evals/base.json
+    metrics:
+      - kind: json-schema
+        schema: Answer
+    gate:
+      ci: true
+      maxRegression: 0.05
+      minMean: 0.8
+      promotion:
+        allowedQualityDrop: 0.01
+        baseline:
+          prompt: respond
+          version: 1
+        approval:
+          by: [platform-lead]
+          record: app/approvals/respond.md
+
+deployments:
+  prod:
+    target: container
+    cloud: aws
+    region: eu-central-1
+    audit:
+      sink: cloudwatch
+      retentionDays: 400
+    identity:
+      kind: oidc
+      issuer: https://login.example.com
+      audience: aid-base
+      jwksUri: https://login.example.com/.well-known/jwks.json
+      verifiedBy: aid
+    network:
+      ingress: internal
+      allowFrom: [10.0.0.0/8]
+      egress: declared-only
+    approvals:
+      require: [security, platform]
+      minApprovers: 2
+    secrets: [OPENAI_API_KEY]
+
+pipelines:
+  handle_request:
+    description: Answer one request after the input guardrail screens it.
+    owner: platform-team
+    dataClass: confidential
+    trigger:
+      http:
+        method: post
+        path: /respond
+    steps:
+      - generate:
+          prompt: respond
+          input:
+            request: "{{ event.request }}"
+          as: answer
+      - emit:
+          event: Answer`;
 }
 
 function supportCopilotSpec(projectName: string): string {
@@ -394,6 +768,132 @@ pipelines:
           event: TicketClassification`;
 }
 
+function standardReadme(projectName: string): string {
+  return [
+    `# ${projectName}`,
+    '',
+    'A generalized standard-profile base scaffolded from the `standard` template. It is the',
+    'starting shape for a service on `profile: standard`: replace the prompt, response type,',
+    'route and eval cases with your domain, and keep the guards, budgets and overlay contract',
+    'as the baseline you review against.',
+    '',
+    '## What the base declares',
+    '',
+    '- **One pinned model.** `models.fast` names `gpt-4o-mini` and a `costProfile`, so the',
+    '  cost gate has a price to multiply rather than a guess to make.',
+    '- **One pipeline and one agent.** `handle_request` turns one HTTP request into a structured',
+    '  `Answer`; `assistant_agent` gives you an agent route with the same model and budget',
+    '  discipline. Replace both prompts with your instructions.',
+    '- **Guardrails on both sides.** `input_guard` screens requests for prompt injection and',
+    '  `output_guard` blocks responses that carry personal data.',
+    '- **A gated starter eval.** `response_quality` scores `Answer` with a `json-schema` metric',
+    '  against `app/evals/base.json`; replace the starter cases with representative domain data.',
+    '- **An `overridable` contract.** Region, model, agent budget and the regression ceiling are',
+    '  the only paths a per-customer overlay may move.',
+    '',
+    '## Make it yours',
+    '',
+    '1. Replace `prompts.respond` and `prompts.assistant_instructions` with your instructions.',
+    '2. Change `types.Answer`, the `/respond` route and the starter eval cases.',
+    '3. Add tools or a write path only when you need one; `profile: standard` keeps the',
+    '   defaults small until a control is required.',
+    '4. Keep `overridable` deliberate: a path a customer may change is opened here, not in an',
+    '   overlay.',
+    '',
+    '## Next',
+    '',
+    '```bash',
+    'aid validate        # every gate, with the fix named in each refusal',
+    'aid gen             # compile into app/generated/, leaving app/business/ to you',
+    'aid eval            # run the starter eval gate',
+    '```',
+    '',
+    'This project ships one customer overlay, `customers/example-eu.yaml`; it moves only a',
+    'region and a spend ceiling:',
+    '',
+    '```yaml',
+    'base: ../app/app.spec.yaml',
+    'customer: example-eu',
+    'overrides:',
+    '  deployments.api.region: eu-west-1',
+    '  agents.assistant_agent.maxCostBudget: 0.01',
+    '```',
+    '',
+    '`aid resolve customers/example-eu.yaml --out customers/example-eu.spec.yaml` writes the',
+    'resolved spec, and `aid fleet` lists every overlay with its profile, models, region,',
+    'ceiling and gate status. An overlay that weakens a control the base does not mark',
+    '`allowWeaken` is refused.',
+    '',
+  ].join('\n');
+}
+
+function enterpriseReadme(projectName: string): string {
+  return [
+    `# ${projectName}`,
+    '',
+    'A generalized enterprise-profile base scaffolded from the `enterprise` template. It',
+    'declares every control `profile: enterprise` requires so you can replace the domain',
+    'pieces without starting from a refusal. Replace the prompt, `ChangeRequest`,',
+    '`apply_change` handler, route and eval cases with your domain.',
+    '',
+    '## What the enterprise profile requires here',
+    '',
+    '- **Ownership labels.** `project.owner`, `agents.assistant_agent.owner` and the pipeline',
+    '  owner name the accountable team, and the agent/pipeline `dataClass` names the highest',
+    '  sensitivity they handle. Replace `platform-team` and `confidential` with the real',
+    '  answers before review.',
+    '- **Identity with a generated verifier.** `deployments.prod.identity` declares an OIDC',
+    '  issuer and audience, `jwksUri` names where its signing keys live, and `verifiedBy: aid`',
+    '  makes the generated `current_principal` dependency verify bearer tokens with the',
+    '  OIDC/JWKS verifier (signature, issuer, audience and expiry checked, fail-closed). Replace',
+    '  the example issuer, audience and JWKS URI with your provider; the keys remain your',
+    "  identity provider's.",
+    '- **Private networking.** `network.ingress: internal` with `allowFrom` naming the networks',
+    '  allowed to reach the load balancer, plus `egress: declared-only`. The container module',
+    '  emits an internal load balancer in the private subnets and opens its security group to',
+    '  exactly those CIDRs; `10.0.0.0/8` is a placeholder, so replace it with the customer',
+    '  network before this reaches an account.',
+    '- **Audit and approvals.** `audit` sets the sink and retention; `approvals` requires two',
+    '  reviewers from `security` and `platform` before a production change.',
+    '- **Durable state and a human in front of the write.** `state` names the Postgres store and',
+    '  checkpoint signing key; `apply_change` is `sideEffects: write`, requires a',
+    '  `tool-call` guardrail and an `auth` policy, and `assistant_agent.humanInTheLoop` pauses',
+    '  it for review.',
+    '- **Guardrails on both sides.** `input_guard` and `output_guard` exist so an enterprise',
+    '  document cannot ship a one-sided guardrail, and `tool_call_guard` screens `apply_change`.',
+    '- **Observability and feedback.** `observability.export: otlp` reads',
+    '  `OTEL_EXPORTER_OTLP_ENDPOINT`; feedback signals are declared with a redaction list and',
+    '  retention window.',
+    '- **Gated promotion.** `evals.response_quality.gate.promotion` pins a baseline prompt',
+    '  version and names the reviewer who must record an approval before a candidate replaces',
+    '  it.',
+    '',
+    '## Make it yours',
+    '',
+    '1. Replace `prompts.respond`, `types.Answer`, the `/respond` route and the starter eval',
+    '   cases under `app/evals/base.json` with your domain.',
+    '2. Replace `apply_change`, `ChangeRequest` and the `auth` scope with your write operation.',
+    '3. Set the real owner labels, OIDC provider values, network ranges, audit sink and',
+    '   approval groups before `aid review`.',
+    '4. Keep the gate lines: if you remove a guardrail, identity, audit, network or approval',
+    '   block, the profile gate refuses the build on purpose.',
+    '',
+    '## Next',
+    '',
+    '```bash',
+    'aid validate        # the profile gate names every missing enterprise control',
+    'aid gen             # generate the service, CI and infrastructure plan',
+    'aid review          # separate build-proved controls from declared ones',
+    'aid eval --compare  # score a candidate against the pinned baseline',
+    '```',
+    '',
+    'This project ships one overlay, `customers/example-us.yaml`, which moves only the region,',
+    'so `aid fleet` already reports a customer whose profile, region, ceiling and gate status',
+    'you can read at a glance.',
+    '',
+  ].join('\n');
+}
+
 function supportCopilotReadme(projectName: string): string {
   return [
     `# ${projectName}`,
@@ -616,15 +1116,29 @@ async def current_principal(request: Request) -> Principal:
 }
 
 export function templateSpec(name: TemplateName, projectName: string): string {
-  return name === 'support-copilot'
-    ? supportCopilotSpec(projectName)
-    : enterpriseApprovalsSpec(projectName);
+  switch (name) {
+    case 'standard':
+      return standardSpec(projectName);
+    case 'enterprise':
+      return enterpriseSpec(projectName);
+    case 'support-copilot':
+      return supportCopilotSpec(projectName);
+    case 'enterprise-approvals':
+      return enterpriseApprovalsSpec(projectName);
+  }
 }
 
 export function templateReadme(name: TemplateName, projectName: string): string {
-  return name === 'support-copilot'
-    ? supportCopilotReadme(projectName)
-    : enterpriseApprovalsReadme(projectName);
+  switch (name) {
+    case 'standard':
+      return standardReadme(projectName);
+    case 'enterprise':
+      return enterpriseReadme(projectName);
+    case 'support-copilot':
+      return supportCopilotReadme(projectName);
+    case 'enterprise-approvals':
+      return enterpriseApprovalsReadme(projectName);
+  }
 }
 
 /**
@@ -636,7 +1150,7 @@ export function templateReadme(name: TemplateName, projectName: string): string 
  * up. It is copied once and is yours to edit -- `aid init` never replaces it.
  */
 function deliveryRunbook(name: TemplateName, specPath: string, customerOverlay: string): string {
-  const profile = name === 'enterprise-approvals' ? 'enterprise' : 'standard';
+  const profile = isEnterpriseTemplate(name) ? 'enterprise' : 'standard';
   const resolved = customerOverlay.replace(/\.yaml$/, '.spec.yaml');
   const profileLine =
     profile === 'enterprise'
@@ -709,10 +1223,10 @@ function deliveryRunbook(name: TemplateName, specPath: string, customerOverlay: 
  * fills in so a review or an incident has a name to call.
  */
 function ownershipFile(name: TemplateName): string {
-  const declaredOwner =
-    name === 'enterprise-approvals'
-      ? "`platform-claims` is the accountable team declared in the base spec. Replace it with the customer's real team before launch."
-      : 'The standard template does not require `project.owner`. Add it to the base spec when a team is accountable, then update this file.';
+  const owner = name === 'enterprise-approvals' ? 'platform-claims' : 'platform-team';
+  const declaredOwner = isEnterpriseTemplate(name)
+    ? `\`${owner}\` is the accountable team declared in the base spec. Replace it with the customer's real team before launch.`
+    : 'The standard template does not require `project.owner`. Add it to the base spec when a team is accountable, then update this file.';
 
   return [
     '# Ownership',
@@ -807,29 +1321,46 @@ export function templateFiles(name: TemplateName, specPath: string): readonly Te
   // An overlay at `customers/<name>.yaml` reaches the spec the same way a reader does, by
   // one level up from the overlay's own directory.
   const base = `../${specPath}`;
-  const customer = name === 'support-copilot' ? 'acme-eu' : 'contoso-us';
-  const overlay =
-    name === 'support-copilot'
-      ? [
-          `# One customer on the standard template: a different region for data residency`,
-          `# and a tighter spend ceiling. Nothing else moves, because nothing else is`,
-          `# listed under \`overridable\` in the base spec.`,
-          `base: ${base}`,
-          `customer: ${customer}`,
-          'overrides:',
-          '  deployments.api.region: eu-west-1',
-          '  agents.triage_agent.maxCostBudget: 0.01',
-        ]
-      : [
-          `# One enterprise customer on its own placement. The region is the only path`,
-          `# moved, so the identity, network, audit and approval controls the profile`,
-          `# requires stay exactly as the base declares them.`,
-          `base: ${base}`,
-          `customer: ${customer}`,
-          'profile: enterprise',
-          'overrides:',
-          '  deployments.prod.region: us-east-1',
-        ];
+  const standardOverlay = (customer: string, agent: string) => [
+    `# One customer on the standard template: a different region for data residency`,
+    `# and a tighter spend ceiling. Nothing else moves, because nothing else is`,
+    `# listed under \`overridable\` in the base spec.`,
+    `base: ${base}`,
+    `customer: ${customer}`,
+    'overrides:',
+    '  deployments.api.region: eu-west-1',
+    `  agents.${agent}.maxCostBudget: 0.01`,
+  ];
+  const enterpriseOverlay = (customer: string) => [
+    `# One enterprise customer on its own placement. The region is the only path`,
+    `# moved, so the identity, network, audit and approval controls the profile`,
+    `# requires stay exactly as the base declares them.`,
+    `base: ${base}`,
+    `customer: ${customer}`,
+    'profile: enterprise',
+    'overrides:',
+    '  deployments.prod.region: us-east-1',
+  ];
+  let customer: string;
+  let overlay: string[];
+  switch (name) {
+    case 'standard':
+      customer = 'example-eu';
+      overlay = standardOverlay(customer, 'assistant_agent');
+      break;
+    case 'enterprise':
+      customer = 'example-us';
+      overlay = enterpriseOverlay(customer);
+      break;
+    case 'support-copilot':
+      customer = 'acme-eu';
+      overlay = standardOverlay(customer, 'triage_agent');
+      break;
+    case 'enterprise-approvals':
+      customer = 'contoso-us';
+      overlay = enterpriseOverlay(customer);
+      break;
+  }
   const files: TemplateFile[] = [
     { path: `customers/${customer}.yaml`, text: `${overlay.join('\n')}\n` },
     {
@@ -839,6 +1370,9 @@ export function templateFiles(name: TemplateName, specPath: string): readonly Te
     { path: 'OWNERSHIP.md', text: ownershipFile(name) },
     { path: 'artifacts/README.md', text: artifactsReadme() },
   ];
+  if (name === 'standard' || name === 'enterprise') {
+    files.push({ path: 'app/evals/base.json', text: evalDatasetBase() });
+  }
   if (name === 'enterprise-approvals') {
     // `app/` and `app/business/` are never written by `aid gen`, so the template ships the
     // package marker itself: without it a project root on `sys.path` imports `app` as a
@@ -851,4 +1385,21 @@ export function templateFiles(name: TemplateName, specPath: string): readonly Te
     files.push({ path: 'app/business/principal.py', text: enterprisePrincipalStub() });
   }
   return files;
+}
+
+/** Starter eval cases for the generalized bases; replace them with domain data. */
+function evalDatasetBase(): string {
+  return `${JSON.stringify(
+    {
+      name: 'response_quality',
+      version: '1',
+      cases: [
+        { id: 'describe', input: 'Explain what this service does in one sentence.' },
+        { id: 'summarize', input: 'Summarize the main point of a short request.' },
+        { id: 'next-steps', input: 'List the next steps for an open request.' },
+      ],
+    },
+    null,
+    2,
+  )}\n`;
 }
