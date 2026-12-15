@@ -139,6 +139,11 @@ are still found. The gates are re-run rather than trusted, so `ok` means "passes
 today" and not "passed once". `--json` emits the same table as one document for a CI step that
 wants to fail on the first `refused` row.
 
+When the repository holds more than one project, write an `aid.portfolio.yaml` manifest and
+run `aid fleet --portfolio aid.portfolio.yaml`. It reports one row per project x customer,
+checks that each resolved spec is still current, and joins measured artifacts; see
+[Running a portfolio across projects](./portfolio.md).
+
 ## 5. Measure the fleet
 
 Each deployment's sink and recorded baseline download into one directory per customer, and one

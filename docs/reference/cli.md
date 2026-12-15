@@ -88,11 +88,12 @@ aid resolve <overlay> [--out <file>] [--check]
 report every customer overlay, its profile, pins, ceilings and gate status
 
 ```sh
-aid fleet [dir]
+aid fleet [dir] [--portfolio <file>]
 ```
 
 | Option | Description |
 | --- | --- |
+| `--portfolio <file>` | read a portfolio manifest and report every project and customer it names |
 | `--json` | print one JSON document on stdout |
 | `-h`, `--help` | print this command's usage |
 

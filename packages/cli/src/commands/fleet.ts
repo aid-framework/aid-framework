@@ -27,13 +27,19 @@ import type { CliDiagnostic } from '../diagnostics.js';
 import { CLI_DIAGNOSTIC_CODES, cliError } from '../diagnostics.js';
 import { EXIT_FAILURE, EXIT_OK, EXIT_USAGE } from '../exit.js';
 import type { CommandOutcome } from '../output.js';
-import { outcome, usd } from '../output.js';
+import { group, outcome, usd } from '../output.js';
 import type { ResolvedOverlay } from '../overlays.js';
-import { resolveOverlay } from '../overlays.js';
+import { basePathOf, resolveOverlay } from '../overlays.js';
 import { absolutePath, repoPath } from '../paths.js';
+import type { PortfolioManifest, PortfolioProject } from '../portfolio.js';
+import { parsePortfolioManifest, portfolioPathOf } from '../portfolio.js';
+import type { DeploymentReport } from '../report.js';
+import { readFleetReport } from '../report.js';
 
 export interface FleetOptions {
   readonly dir: string | undefined;
+  /** Read a multi-project portfolio manifest instead of discovering one directory's overlays. */
+  readonly portfolio?: string | undefined;
 }
 
 /** Directories that never hold a hand-written overlay, and that make the walk slow. */
@@ -88,6 +94,27 @@ interface Row {
   readonly status: string;
   readonly applied: number;
   readonly codes: readonly string[];
+}
+
+interface PortfolioRow extends Row {
+  readonly project: string;
+  readonly owner: string;
+  readonly criticality: string;
+  readonly lifecycle: string;
+  readonly policyCodes: readonly string[];
+  readonly measured: MeasuredRow | undefined;
+  readonly resolvedPath: string;
+  readonly resolvedState: 'current' | 'outdated' | 'missing' | 'not-applicable';
+}
+
+interface MeasuredRow {
+  readonly dir: string;
+  readonly spans: number | undefined;
+  readonly traces: number | undefined;
+  readonly costUsd: number | undefined;
+  readonly p95Ms: number | undefined;
+  readonly errors: number | undefined;
+  readonly baselines: DeploymentReport['baselines'];
 }
 
 /** The customer's pinned models, in declaration order and deduplicated. */
@@ -191,8 +218,330 @@ function rowOf(resolved: ResolvedOverlay, value: unknown): Row {
   };
 }
 
+function readCommitted(context: CliContext, path: string): string | undefined {
+  try {
+    return readFileSync(absolutePath(context.cwd, path), 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+function measuredOf(report: DeploymentReport | undefined, dir: string): MeasuredRow | undefined {
+  if (report === undefined) return undefined;
+  return {
+    dir,
+    spans: report.summary?.spans,
+    traces: report.summary?.traces,
+    costUsd: report.summary?.costUsd,
+    p95Ms: report.summary?.latency?.p95,
+    errors: report.summary?.errors,
+    baselines: report.baselines,
+  };
+}
+
+function baselineCell(measured: MeasuredRow | undefined): string {
+  if (measured === undefined || measured.baselines.length === 0) return '-';
+  const named = measured.baselines.flatMap((baseline) =>
+    baseline.metrics.map((metric) => `${metric.metric} ${metric.mean}`),
+  );
+  return named.length === 0
+    ? `${measured.baselines.length} baseline(s)`
+    : `${measured.baselines.length} baseline(s): ${named.join(', ')}`;
+}
+
+/** One row of the cross-project portfolio report. */
+function portfolioRow(
+  context: CliContext,
+  manifestPath: string,
+  project: PortfolioProject,
+  overlayPath: string,
+  artifacts: ReadonlyMap<string, DeploymentReport> | undefined,
+  artifactRoot: string | undefined,
+  diagnostics: CliDiagnostic[],
+): PortfolioRow {
+  const projectBase = portfolioPathOf(manifestPath, project.base);
+  const resolved = resolveOverlay(context, overlayPath);
+  const row = rowOf(resolved, resolved.value);
+  const policyCodes: string[] = [];
+  const policyDiagnostics: CliDiagnostic[] = [];
+
+  const overlayText = readCommitted(context, overlayPath);
+  if (overlayText !== undefined) {
+    const parsed = parseOverlay(overlayText);
+    if (parsed.overlay !== undefined) {
+      const overlayBase = basePathOf(overlayPath, parsed.overlay.base);
+      if (overlayBase !== projectBase) {
+        policyCodes.push(CLI_DIAGNOSTIC_CODES.portfolioBaseMismatch);
+        policyDiagnostics.push(
+          cliError({
+            code: CLI_DIAGNOSTIC_CODES.portfolioBaseMismatch,
+            message: `${project.id}/${row.customer}: overlay "${overlayPath}" resolves against "${overlayBase}", not the project base "${projectBase}".`,
+            path: [overlayPath],
+            hint: `Point the overlay's \`base\` at ${projectBase}, or correct the project's \`base\` in ${manifestPath}.`,
+          }),
+        );
+      }
+    }
+  }
+
+  let resolvedState: PortfolioRow['resolvedState'] = 'not-applicable';
+  if (resolved.text !== undefined) {
+    const committed = readCommitted(context, resolved.resolvedPath);
+    if (committed === resolved.text) {
+      resolvedState = 'current';
+    } else {
+      resolvedState = committed === undefined ? 'missing' : 'outdated';
+      policyCodes.push(CLI_DIAGNOSTIC_CODES.portfolioResolvedOutdated);
+      policyDiagnostics.push(
+        cliError({
+          code: CLI_DIAGNOSTIC_CODES.portfolioResolvedOutdated,
+          message: `${project.id}/${row.customer}: "${resolved.resolvedPath}" is ${resolvedState} for "${overlayPath}".`,
+          path: [resolved.resolvedPath],
+          hint: `Run \`aid resolve ${overlayPath} --out ${resolved.resolvedPath}\` and commit the result.`,
+        }),
+      );
+    }
+  }
+
+  const specOwner = row.owners === '-' ? undefined : row.owners;
+  const owner = project.owner ?? specOwner;
+  if (project.lifecycle !== 'retired' && resolved.value !== undefined && owner === undefined) {
+    policyCodes.push(CLI_DIAGNOSTIC_CODES.portfolioOwnerMissing);
+    policyDiagnostics.push(
+      cliError({
+        code: CLI_DIAGNOSTIC_CODES.portfolioOwnerMissing,
+        message: `${project.id}/${row.customer}: no owner is declared on the project or in the resolved spec.`,
+        path: [`projects.${project.id}.owner`],
+        hint: 'Add `owner` to the project in the portfolio manifest, or `project.owner` in the base spec.',
+      }),
+    );
+  }
+
+  const measured =
+    row.customer === '-'
+      ? undefined
+      : measuredOf(artifacts?.get(row.customer), `${artifactRoot ?? ''}/${row.customer}`);
+  const errors = resolved.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
+  const codes = [...new Set([...row.codes, ...policyCodes])];
+  const status =
+    errors.length > 0
+      ? `refused (${errors.length})`
+      : policyCodes.length > 0
+        ? `policy (${policyCodes.length})`
+        : 'ok';
+
+  diagnostics.push(...resolved.diagnostics, ...policyDiagnostics);
+
+  return {
+    ...row,
+    project: project.id,
+    owner: owner ?? '-',
+    criticality: project.criticality ?? '-',
+    lifecycle: project.lifecycle,
+    status,
+    codes,
+    policyCodes,
+    measured,
+    resolvedPath: resolved.resolvedPath,
+    resolvedState,
+  };
+}
+
+function portfolioFleet(context: CliContext, requestedPath: string): CommandOutcome {
+  const command = 'fleet';
+  const manifestPath = repoPath(requestedPath);
+  const manifestText = readCommitted(context, manifestPath);
+  if (manifestText === undefined) {
+    return outcome({
+      command,
+      exitCode: EXIT_FAILURE,
+      fields: { portfolio: manifestPath },
+      diagnostics: [
+        cliError({
+          code: CLI_DIAGNOSTIC_CODES.portfolioUnreadable,
+          message: `Cannot read the portfolio manifest at "${manifestPath}".`,
+          path: [manifestPath],
+          hint: 'Pass a YAML manifest naming `version: 1` and a `projects` list.',
+        }),
+      ],
+      text: `${manifestPath}: cannot read portfolio manifest`,
+    });
+  }
+
+  const parsed = parsePortfolioManifest(manifestText, manifestPath);
+  if (parsed.manifest === undefined) {
+    return outcome({
+      command,
+      exitCode: EXIT_FAILURE,
+      fields: { portfolio: manifestPath },
+      diagnostics: parsed.diagnostics,
+      text: `${manifestPath}: not a portfolio manifest`,
+    });
+  }
+  const manifest: PortfolioManifest = parsed.manifest;
+  const diagnostics: CliDiagnostic[] = [...parsed.diagnostics];
+  const rows: PortfolioRow[] = [];
+  const artifactRoot =
+    manifest.artifacts === undefined
+      ? undefined
+      : portfolioPathOf(manifestPath, manifest.artifacts);
+
+  for (const project of manifest.projects) {
+    let artifacts: Map<string, DeploymentReport> | undefined;
+    if (artifactRoot !== undefined) {
+      const report = readFleetReport(absolutePath(context.cwd, `${artifactRoot}/${project.id}`));
+      artifacts = new Map(
+        report.deployments.map((deployment) => [deployment.deployment, deployment]),
+      );
+    }
+    for (const declaredOverlay of project.overlays) {
+      const overlayPath = portfolioPathOf(manifestPath, declaredOverlay);
+      rows.push(
+        portfolioRow(
+          context,
+          manifestPath,
+          project,
+          overlayPath,
+          artifacts,
+          artifactRoot === undefined ? undefined : `${artifactRoot}/${project.id}`,
+          diagnostics,
+        ),
+      );
+    }
+  }
+
+  rows.sort((left, right) =>
+    left.project === right.project
+      ? left.customer.localeCompare(right.customer)
+      : left.project.localeCompare(right.project),
+  );
+
+  const refused = rows.filter((row) => row.status !== 'ok');
+  const policyRows = rows.filter((row) => row.policyCodes.length > 0);
+  const counts = {
+    projects: manifest.projects.length,
+    customers: rows.length,
+    ok: rows.length - refused.length,
+    refused: refused.length,
+    policy: policyRows.length,
+  };
+
+  const showMeasured = artifactRoot !== undefined;
+  const showOwners = rows.some((row) => row.owner !== '-');
+  const header = [
+    'project',
+    'customer',
+    'profile',
+    ...(showOwners ? ['owner'] : []),
+    'criticality',
+    'lifecycle',
+    ...(showMeasured ? ['cost', 'p95', 'errors', 'evals'] : []),
+    'status',
+  ];
+  const body = rows.map((row) => [
+    row.project,
+    row.customer,
+    row.profile,
+    ...(showOwners ? [row.owner] : []),
+    row.criticality,
+    row.lifecycle,
+    ...(showMeasured
+      ? [
+          row.measured?.costUsd === undefined ? '-' : usd(row.measured.costUsd, 6),
+          row.measured?.p95Ms === undefined ? '-' : `${group(row.measured.p95Ms)}ms`,
+          row.measured?.errors === undefined ? '-' : group(row.measured.errors),
+          baselineCell(row.measured),
+        ]
+      : []),
+    row.status,
+  ]);
+  const widths = header.map((title, column) =>
+    Math.max(title.length, ...body.map((cells) => cells[column]?.length ?? 0)),
+  );
+  const line = (cells: readonly string[]) =>
+    `  ${cells
+      .map((cell, column) => cell.padEnd(widths[column] ?? 0))
+      .join('  ')
+      .trimEnd()}`;
+
+  const title =
+    manifest.name === undefined ? `${manifestPath}` : `${manifestPath} (${manifest.name})`;
+  const text = [
+    `${counts.projects} project${counts.projects === 1 ? '' : 's'}, ${counts.customers} customer${counts.customers === 1 ? '' : 's'} under ${title}`,
+    `${counts.ok} ok, ${counts.refused} need attention, ${counts.policy} policy issue${counts.policy === 1 ? '' : 's'}`,
+    '',
+    line(header),
+    ...body.map(line),
+  ].join('\n');
+
+  return outcome({
+    command,
+    exitCode: refused.length === 0 ? EXIT_OK : EXIT_FAILURE,
+    fields: {
+      portfolio: manifestPath,
+      name: manifest.name ?? null,
+      artifacts: artifactRoot ?? null,
+      counts,
+      projects: manifest.projects.map((project) => {
+        const projectRows = rows.filter((row) => row.project === project.id);
+        return {
+          id: project.id,
+          base: portfolioPathOf(manifestPath, project.base),
+          owner: project.owner ?? '-',
+          criticality: project.criticality ?? '-',
+          lifecycle: project.lifecycle,
+          customers: projectRows.length,
+          ok: projectRows.filter((row) => row.status === 'ok').length,
+        };
+      }),
+      customers: rows.map((row) => ({
+        project: row.project,
+        overlay: row.overlay,
+        customer: row.customer,
+        profile: row.profile,
+        owner: row.owner,
+        criticality: row.criticality,
+        lifecycle: row.lifecycle,
+        models: row.models,
+        regions: row.regions,
+        dataClasses: row.dataClasses,
+        costCeiling: row.ceiling,
+        applied: row.applied,
+        status: row.status,
+        codes: row.codes,
+        policy: row.policyCodes,
+        resolved: {
+          path: row.resolvedPath,
+          state: row.resolvedState,
+        },
+        measured: row.measured ?? null,
+      })),
+    },
+    diagnostics,
+    text,
+  });
+}
+
 export function fleet(context: CliContext, options: FleetOptions): CommandOutcome {
   const command = 'fleet';
+  if (options.portfolio !== undefined) {
+    if (options.dir !== undefined) {
+      return outcome({
+        command,
+        exitCode: EXIT_USAGE,
+        fields: { dir: options.dir, portfolio: options.portfolio },
+        diagnostics: [
+          cliError({
+            code: CLI_DIAGNOSTIC_CODES.fleetPortfolioConflict,
+            message:
+              'aid fleet takes a directory or --portfolio, and only one can choose what to read.',
+            hint: 'Run `aid fleet [dir]` for one directory of overlays, or `aid fleet --portfolio aid.portfolio.yaml` for a multi-project manifest.',
+          }),
+        ],
+      });
+    }
+    return portfolioFleet(context, options.portfolio);
+  }
   const dir = repoPath(options.dir ?? '.');
 
   try {
