@@ -94,3 +94,38 @@ html:not(.dark) {
     padding-top: 2.5rem;
   }
 }
+
+/**
+ * Mermaid diagrams, rendered by `mermaid.ts` after hydration.
+ *
+ * The fenced block keeps its highlighted source as a fallback until the SVG exists, so
+ * the source, language label and copy button are hidden only in the rendered state. The
+ * diagram scrolls horizontally on a narrow viewport instead of widening the prose.
+ */
+.vp-doc div.language-mermaid.aid-mermaid[data-aid-mermaid-state="rendered"] {
+  background: transparent;
+  padding: 0;
+}
+
+.vp-doc div.language-mermaid.aid-mermaid[data-aid-mermaid-state="rendered"] > pre,
+.vp-doc div.language-mermaid.aid-mermaid[data-aid-mermaid-state="rendered"] > .copy,
+.vp-doc div.language-mermaid.aid-mermaid[data-aid-mermaid-state="rendered"] > .lang {
+  display: none;
+}
+
+.aid-mermaid__diagram {
+  overflow-x: auto;
+  padding: 0.5rem 0;
+}
+
+.aid-mermaid__diagram svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.aid-mermaid__error {
+  margin: 0.75rem 0 0;
+  color: var(--vp-c-danger-1);
+}

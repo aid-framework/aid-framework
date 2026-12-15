@@ -85,21 +85,30 @@ jobs:
           if [ ! -f skillspector.sarif ]; then
             exit 0
           fi
-          # SkillSpector emits more than one SARIF run (one per skill plus an
-          # aggregate), all with the same tool driver. Code scanning rejects a
-          # file whose runs share a category, so give each run its own
-          # automation id. The JSON parse also drops the UTF-8 BOM the scanner
-          # writes.
+          # SkillSpector emits one SARIF run per skill plus a result-less
+          # `recursiveAggregate` run carrying completeness notifications. GitHub
+          # Code Scanning turns every run into its own analysis/check entry, so
+          # uploading both made the same scanner appear twice. Keep the
+          # result-bearing skill runs (the aggregate remains in the JSON report
+          # and the terminal gate still enforces completeness) and give each a
+          # distinct automation id so Code Scanning can tell them apart when a
+          # repository has multiple skills. The JSON parse also drops the UTF-8
+          # BOM the scanner writes.
           node <<'NODE'
           const fs = require("node:fs");
           const file = "skillspector.sarif";
           const log = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+          const runs = Array.isArray(log.runs) ? log.runs : [];
+          const skillRuns = runs.filter(
+            (run) => run?.properties?.kind !== "recursiveAggregate",
+          );
+          log.runs = skillRuns.length > 0 ? skillRuns : runs;
           const used = new Map();
-          for (const [index, run] of (log.runs ?? []).entries()) {
+          for (const [index, run] of log.runs.entries()) {
             const label =
-              run.properties?.kind ??
               run.properties?.recursiveSkill?.name ??
               run.properties?.recursiveSkill?.path ??
+              run.properties?.kind ??
               `run-${index + 1}`;
             const base = `skillspector/${label}`;
             const count = (used.get(base) ?? 0) + 1;
@@ -133,7 +142,6 @@ jobs:
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: skillspector.sarif
-          category: skillspector
 
       - name: Upload the SkillSpector report
         if: always()
