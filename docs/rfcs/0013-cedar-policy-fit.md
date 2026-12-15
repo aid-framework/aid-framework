@@ -2,11 +2,19 @@
 
 | Field | Value |
 | --- | --- |
-| Status | **Accepted.** Fit assessment and offering shape; no runtime or generator change yet. |
+| Status | **Accepted; Tier 1 implemented (spec 0.40).** AgentCore gateway policy engines shipped in PR #281; Tier 2 portable runtime Cedar is deferred pending a pilot. |
 | Author | Agent-assisted analysis, 2026 |
 | Date | 2026-12-15 |
 | Phase | Follow-on fit assessment |
-| Affects | `packages/spec`, `packages/ir`, `packages/cli` gateway infra modules when implemented |
+| Affects | `packages/spec`, `packages/ir`, and the `packages/cli` gateway infra modules (OpenTofu and CDK), shipped in `0.1.218` |
+
+> **Implementation status.** Tier 1 is complete: spec `0.40` adds `gateways[].policyEngine`
+> with the version gate and named refusals; the IR and deploy plan carry the policy engine;
+> the OpenTofu gateway module (AWS provider `~> 6.50`) and the CDK gateway construct render
+> the engine, its policies and the gateway attachment with `{{gatewayArn}}` substituted for
+> the generated gateway ARN; and the gateway guide documents the principal, action and
+> resource mapping. Tier 2 (portable cross-cloud runtime Cedar) remains design-only and is
+> not implemented until a pilot commissions it.
 
 ## Context
 
@@ -138,15 +146,15 @@ Design constraints the implementation must honour:
 
 ## What we can offer
 
-- **Product capability (when implemented): "Cedar-governed agents".** One spec and one
+- **Product capability (Tier 1 shipped): "Cedar-governed gateways".** One spec and one
   `aid infra gen` produce the enforcement point, policy engine and policies, with a log-only
   rollout path; an enterprise reviewer gets the same generated-infra review they already
-  have. The same policy model is the offering on AWS (managed AgentCore initially) and on
-  every other cloud (portable evaluator).
+  have. The same policy model is the offering on AWS (managed AgentCore initially) and,
+  when Tier 2 is commissioned, on every other cloud (portable evaluator).
 - **Review pack integration:** `aid review` lists the declared policy engine(s), mode and
   backend as declarations the build cannot verify (like issuers and approvers), and a
   post-deploy evidence entry can confirm the engine is attached and enforcing.
-- **Reusable accelerator packs:** once the spec surface exists, a default pack can carry
+- **Reusable accelerator packs:** with the spec surface in place, a default pack can carry
   common baseline policies (default-deny, read-only tool permits, refund/limit templates)
   that a project composes and specializes, the same way the managed-guardrail packs work.
 - **Not offered in the first slice:** an in-runtime Cedar evaluator, a PolicyExpr-to-Cedar
@@ -155,6 +163,8 @@ Design constraints the implementation must honour:
   evidence.
 
 ## Acceptance bar for the implementation
+
+The Tier 1 items below were met in PR #281 (spec `0.40`, release `0.1.218`):
 
 - Spec schema, version gate, validation and IR shape for `gateways.<id>.policyEngine`
   (`mode`, optional `validationMode`, `policies[]` with `name`, `statement`, optional
