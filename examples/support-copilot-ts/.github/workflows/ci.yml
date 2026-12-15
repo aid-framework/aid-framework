@@ -33,6 +33,26 @@ jobs:
         run: aid gen app/app.spec.yaml --check
       - name: Diagnose the tree
         run: aid doctor app/app.spec.yaml
+      - name: Check customer overlays, resolved specs and packs
+        run: |
+          if [ -f aid.portfolio.yaml ]; then
+            aid fleet --portfolio aid.portfolio.yaml
+          elif [ -d customers ]; then
+            aid fleet
+          fi
+          for overlay in customers/*.yaml; do
+            [ -e "$overlay" ] || continue
+            case "$overlay" in
+              *.spec.yaml) continue ;;
+            esac
+            resolved="${overlay%.yaml}.spec.yaml"
+            if [ -f "$resolved" ]; then
+              aid resolve "$overlay" --check
+            fi
+          done
+          if find . -name '*.pack.lock.yaml' -not -path './node_modules/*' | grep -q .; then
+            aid pack check .
+          fi
 
   detect:
     name: Detect the app

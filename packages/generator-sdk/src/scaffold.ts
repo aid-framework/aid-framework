@@ -158,8 +158,13 @@ export function ambientCredentialNote(providers: readonly string[]): string | un
  * The spec gates are the framework's own contract and always run. The app job needs the
  * project's dependency manifest, and a job-level `if` cannot call `hashFiles`, so a small
  * `detect` job probes for the file and the app job is skipped -- not green -- without it.
- * The infra job is skipped the same way when `infra/` is absent, and it only compares the
- * committed tree against the spec: `plan`/`apply` need credentials and stay human actions.
+ * The same job also checks what the repository has opted into: overlays through
+ * `aid fleet`, committed resolved specs through `aid resolve --check`, a portfolio manifest
+ * through `aid fleet --portfolio`, and pack lockfiles through `aid pack check`. Each step
+ * is conditional because a fresh project with no overlays or packs must not fail a check
+ * for a file it does not have. The infra job is skipped the same way when `infra/` is
+ * absent, and it only compares the committed tree against the spec: `plan`/`apply` need
+ * credentials and stay human actions.
  */
 export function scaffoldCi(profile: CiProfile, cliRange: string): GeneratedFile {
   const content = [
@@ -199,6 +204,27 @@ export function scaffoldCi(profile: CiProfile, cliRange: string): GeneratedFile 
     `        run: aid gen ${profile.specPath} --check`,
     '      - name: Diagnose the tree',
     `        run: aid doctor ${profile.specPath}`,
+    '      - name: Check customer overlays, resolved specs and packs',
+    '        run: |',
+    '          if [ -f aid.portfolio.yaml ]; then',
+    '            aid fleet --portfolio aid.portfolio.yaml',
+    '          elif [ -d customers ]; then',
+    '            aid fleet',
+    '          fi',
+    '          for overlay in customers/*.yaml; do',
+    '            [ -e "$overlay" ] || continue',
+    '            case "$overlay" in',
+    '              *.spec.yaml) continue ;;',
+    '            esac',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell parameter expansion, emitted literally.
+    '            resolved="${overlay%.yaml}.spec.yaml"',
+    '            if [ -f "$resolved" ]; then',
+    '              aid resolve "$overlay" --check',
+    '            fi',
+    '          done',
+    "          if find . -name '*.pack.lock.yaml' -not -path './node_modules/*' | grep -q .; then",
+    '            aid pack check .',
+    '          fi',
     '',
     '  detect:',
     '    name: Detect the app',
