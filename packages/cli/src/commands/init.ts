@@ -18,8 +18,8 @@
  * an IR and pass the gates before anything is written, so `aid init --from` cannot produce a
  * project that `aid validate` immediately rejects.
  *
- * `--template <name>` scaffolds one of the shipped golden paths. It goes through the same
- * lowering, so a template cannot ship a project the gates would reject either; the two
+ * `--template <name>` scaffolds one of the shipped templates. It goes through the same
+ * lowering, so a template cannot ship a project the gates would reject either; the
  * templates themselves are in `../templates.ts` and are re-validated by `templates.test.ts`.
  */
 

@@ -123,15 +123,47 @@ describe('aid init --template', () => {
   });
 
   it('gives each template the profile it is named for', () => {
+    expect(templateSpec('standard', 'demo')).toContain('profile: standard');
+    expect(templateSpec('enterprise', 'demo')).toContain('profile: enterprise');
     expect(templateSpec('support-copilot', 'demo')).toContain('profile: standard');
     expect(templateSpec('enterprise-approvals', 'demo')).toContain('profile: enterprise');
   });
 
   it('ships the identity, audit and network controls the enterprise profile requires', () => {
-    const spec = templateSpec('enterprise-approvals', 'demo');
-    for (const control of ['identity:', 'audit:', 'network:', 'approvals:', 'humanInTheLoop:']) {
-      expect(spec).toContain(control);
+    for (const name of ['enterprise', 'enterprise-approvals'] as const) {
+      const spec = templateSpec(name, 'demo');
+      for (const control of ['identity:', 'audit:', 'network:', 'approvals:', 'humanInTheLoop:']) {
+        expect(spec).toContain(control);
+      }
     }
+    const enterprise = templateSpec('enterprise', 'demo');
+    expect(enterprise).toContain('verifiedBy: aid');
+    expect(enterprise).toContain('jwksUri:');
+    expect(enterprise).toContain('owner: platform-team');
+    expect(enterprise).toContain('dataClass: confidential');
+  });
+
+  it('ships a starter eval dataset with the generalized bases', () => {
+    for (const name of ['standard', 'enterprise'] as const) {
+      const files = templateFiles(name, 'app/app.spec.yaml');
+      const dataset = files.find((file) => file.path === 'app/evals/base.json');
+      expect(dataset, `${name} is missing its starter dataset`).toBeDefined();
+      const parsed = JSON.parse(dataset?.text ?? '{}') as { cases?: unknown[] };
+      expect(parsed.cases?.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('documents a standard-base overlay the gate accepts', () => {
+    const made = scratch();
+    expect(aid(made, ['init', '.', '--template', 'standard']).code).toBe(0);
+    const block = /```yaml\n([\s\S]*?)```/.exec(made.read('README.md'));
+    expect(block, 'the standard README no longer shows an overlay').not.toBeNull();
+    made.write('customers/example-eu.yaml', block?.[1] ?? '');
+
+    const resolved = aid(made, ['resolve', 'customers/example-eu.yaml']);
+    expect(resolved.code, `${resolved.stdout}${resolved.stderr}`).toBe(0);
+    expect(resolved.stdout).toContain('region: eu-west-1');
+    expect(resolved.stdout).toContain('maxCostBudget: 0.01');
   });
 
   it('refuses a template it does not ship, and lists the ones it does', () => {

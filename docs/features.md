@@ -511,9 +511,9 @@ A per-customer overlay names its base and the paths it changes; `aid resolve` wr
 - **Reference:** [cli](./reference/cli.md#fleet)
 - **Since:** `0.1.147`
 
-### Two shipped golden paths
+### Generalized standard and enterprise bases
 
-`aid init --template` scaffolds a spec that already passes the gates instead of an empty one: `support-copilot` is the mid-size path (standard profile, managed services, default budgets) and `enterprise-approvals` is the regulated one (identity, private network, audit sink, and a pause for a human before the write tool). The test suite scaffolds and compiles both, so a template that stops passing a gate breaks the build rather than onboarding someone into a broken spec.
+`aid init --template` scaffolds a spec that already passes the gates instead of an empty one: `standard` and `enterprise` are generalized bases to specialize for your domain, carrying the guards, budgets, ownership labels and enterprise controls each profile expects, while `support-copilot` and `enterprise-approvals` remain worked golden paths in a concrete domain. The test suite scaffolds and compiles all four, so a template that stops passing a gate breaks the build rather than onboarding someone into a broken spec.
 
 - **Turned on by:** `aid init`
 - **What exists:** a command does it when you run it; no generated file changes (`packages/cli/src/commands/init.ts`)

@@ -99,19 +99,26 @@ Serving without `dev` works too: `uvicorn app.main:app --reload` with that same 
 
 ## 2. Start a new service
 
-Two golden-path templates ship, and they differ by profile rather than by domain:
+Four templates ship, two generalized bases and two worked golden paths:
 
 ```bash
+aid init my-service --template standard --gen
+aid init my-service --template enterprise --gen
 aid init support-desk --template support-copilot --gen
 aid init claims-desk --template enterprise-approvals --gen
 ```
 
-- `support-copilot` — `profile: standard`. One model, one reply prompt, guardrails on both sides, one
-  eval whose gate can fail, and nothing to configure that the defaults answer. This is the mid-size
-  path: managed services, low ops burden.
-- `enterprise-approvals` — `profile: enterprise`. An OIDC identity provider, a private placement with
-  declared-only egress, an audit sink with a retention floor, durable state, and a human approval
-  before the write.
+- `standard` — `profile: standard`. A generalized base to specialize for your domain: one prompt
+  and pipeline, an agent, guardrails on both sides, a starter eval dataset and an `overridable`
+  contract.
+- `enterprise` — `profile: enterprise`. A generalized base with generated OIDC verification
+  (`verifiedBy: aid`), private placement, audit, approvals, durable state and a human-approved
+  write tool.
+- `support-copilot` — `profile: standard`. A worked example: one model, one reply prompt, guardrails
+  on both sides, one eval whose gate can fail, and nothing to configure that the defaults answer.
+- `enterprise-approvals` — `profile: enterprise`. A worked example: an OIDC identity provider, a
+  private placement with declared-only egress, an audit sink with a retention floor, durable state,
+  and a human approval before the write.
 
 Both carry an `overridable` block, because a template is the base half of the overlay workflow in
 [6](#6-deliver-one-spec-to-many-customers). They also scaffold an engagement kit beside the spec: a

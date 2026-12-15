@@ -26,18 +26,22 @@ The base is the artifact you review. The overlay is the customer's intent. The r
 the effect, committed beside the overlay so a reviewer sees both. `artifacts/` is the only part
 that is not source, and it is a directory of files rather than a backend.
 
-## 1. Start from a golden path
+## 1. Start from a template
 
-Two templates ship, and both are re-validated in this repository's tests, so neither can
-scaffold a project the gates would reject.
+Four templates ship, and all are re-validated in this repository's tests, so none can
+scaffold a project the gates would reject. `standard` and `enterprise` are the generalized
+bases to start a new service from; `support-copilot` and `enterprise-approvals` are worked
+examples in a concrete domain.
 
 | Template | Profile | What it gives you |
 | --- | --- | --- |
-| `support-copilot` | `standard` | One triage agent, one reply prompt, guardrails on both sides, and an eval whose gate refuses a quality regression |
-| `enterprise-approvals` | `enterprise` | The same service with a pinned region, an audit sink, an identity reference, a private network and a production approval policy |
+| `standard` | `standard` | Generalized base: one prompt and pipeline, an agent, guardrails on both sides, a starter eval dataset, and an `overridable` contract |
+| `enterprise` | `enterprise` | Generalized base with the enterprise controls: generated OIDC verification, private placement, audit, approvals, durable state and a human-approved write tool |
+| `support-copilot` | `standard` | Worked example: one triage agent, one reply prompt, guardrails on both sides, and an eval whose gate refuses a quality regression |
+| `enterprise-approvals` | `enterprise` | Worked example: the same service with a pinned region, an audit sink, an identity reference, a private network and a production approval policy |
 
 ```console
-$ aid init desk --template enterprise-approvals
+$ aid init desk --template enterprise
 $ cd desk
 $ aid validate
 app/app.spec.yaml: ok (0 errors, 0 warnings)
@@ -46,7 +50,9 @@ app/app.spec.yaml: ok (0 errors, 0 warnings)
 `--template` goes through the same lowering and validation as any other spec, which is why the
 validate above is a formality and not a leap of faith. Pick `standard` when the customer has no
 opinion about where the data sits; pick `enterprise` when the contract has a residency clause,
-because the profile is what makes the region pin and the audit sink non-optional.
+because the profile is what makes the region pin and the audit sink non-optional. Pick
+`support-copilot` or `enterprise-approvals` when you want a fully worked domain example instead
+of a base to specialize.
 
 The template also scaffolds the engagement kit beside the spec: one customer overlay under
 `customers/`, a `DELIVERY.md` runbook with each stage's exit evidence, an `OWNERSHIP.md` RACI
