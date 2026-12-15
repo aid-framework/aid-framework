@@ -182,6 +182,7 @@ function enterpriseApprovalsSpec(projectName: string): string {
 
 project:
   name: ${projectName}
+  owner: platform-claims
   namespace: acme.claims
   description: An enterprise claims desk that names its identity provider, its private placement, the reviewers a change needs, and the humans who approve a write before it happens.
   targets:
@@ -267,6 +268,8 @@ state:
 agents:
   triage_agent:
     name: Claims adjudicator
+    owner: platform-claims
+    dataClass: confidential
     instructions: adjudicate_claim
     model: triage
     tools: [issue_refund]
@@ -375,6 +378,8 @@ deployments:
 pipelines:
   triage:
     description: Classify one inbound claim so a human adjudicator can pick it up.
+    owner: platform-claims
+    dataClass: confidential
     trigger:
       http:
         method: post

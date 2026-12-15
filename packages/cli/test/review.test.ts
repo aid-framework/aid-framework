@@ -66,6 +66,11 @@ describe('aid review', () => {
       'deployments.prod.approvals.require',
       'deployments.prod.approvals.minApprovers',
       'deployments.prod.secrets',
+      'project.owner',
+      'agents.triage_agent.owner',
+      'agents.triage_agent.dataClass',
+      'pipelines.triage.owner',
+      'pipelines.triage.dataClass',
     ]);
   });
 

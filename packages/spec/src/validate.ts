@@ -92,6 +92,7 @@ export const SUPPORTED_SPEC_VERSIONS = [
   '0.36',
   '0.37',
   '0.38',
+  '0.39',
 ] as const;
 
 export type SpecVersion = (typeof SUPPORTED_SPEC_VERSIONS)[number];
@@ -798,6 +799,7 @@ function scopeDiagnostics(
   identityGeneratedVersionDiagnostics(spec, diagnostics, reported);
   kubernetesVersionDiagnostics(spec, diagnostics, reported);
   networkVersionDiagnostics(spec, diagnostics, reported);
+  governanceVersionDiagnostics(spec, diagnostics, reported);
   batchSurfaceDiagnostics(spec, diagnostics, reported);
   stepDiagnostics(spec, diagnostics, reported);
   routeDiagnostics(spec, diagnostics, reported);
@@ -1109,6 +1111,66 @@ function modelCacheDiagnostics(
       }),
     );
     reported.add(JSON.stringify(['models', name, 'cache']));
+  }
+}
+
+/**
+ * The spec version that added the ownership and data-class labels: `project.owner`,
+ * `agents[].owner`/`dataClass` and `pipelines[].owner`/`dataClass`.
+ *
+ * They live inside sections that predate them, so `SECTION_MIN_VERSION` cannot see them.
+ * A 0.38 document that declares one was written against a vocabulary its version did not
+ * offer, and the schema alone would accept the key and then let every reader ignore it --
+ * the silent drop this layer exists to prevent.
+ */
+export const GOVERNANCE_MIN_VERSION: SpecVersion = '0.39';
+
+/**
+ * Nested version gating for the ownership labels added in 0.39.
+ *
+ * Gated together because they are one decision -- who answers for this service, and how
+ * sensitive is the data it handles -- and because a document that declares one without the
+ * version is the case where a reviewer would otherwise read a label the build never saw.
+ */
+function governanceVersionDiagnostics(
+  spec: Record<string, unknown>,
+  diagnostics: Diagnostic[],
+  reported: Set<string>,
+): void {
+  const declared = typeof spec.specVersion === 'string' ? spec.specVersion : undefined;
+  const known =
+    declared !== undefined && (SUPPORTED_SPEC_VERSIONS as readonly string[]).includes(declared);
+  // An unrecognised version is already a schema error at `specVersion`; naming a required
+  // version against it would bury the root cause.
+  if (declared === undefined || !known || specVersionAtLeast(declared, GOVERNANCE_MIN_VERSION)) {
+    return;
+  }
+
+  const refuse = (label: string, path: (string | number)[]): void => {
+    diagnostics.push(
+      errorDiagnostic({
+        code: DIAGNOSTIC_CODES.notSupported,
+        message: `'${label}' requires specVersion ${GOVERNANCE_MIN_VERSION}, but this specification declares version ${declared}`,
+        path,
+        hint: `set specVersion: "${GOVERNANCE_MIN_VERSION}"; a document that declares no owner or data class is unchanged`,
+      }),
+    );
+    reported.add(JSON.stringify(path));
+  };
+
+  if (asRecord(spec.project).owner !== undefined) {
+    refuse('project.owner', ['project', 'owner']);
+  }
+
+  for (const section of ['agents', 'pipelines'] as const) {
+    for (const [id, raw] of Object.entries(asRecord(spec[section]))) {
+      const entry = asRecord(raw);
+      for (const key of ['owner', 'dataClass'] as const) {
+        if (entry[key] !== undefined) {
+          refuse(`${section}.${id}.${key}`, [section, id, key]);
+        }
+      }
+    }
   }
 }
 

@@ -16,7 +16,8 @@ runnable AI services across multiple language stacks.
 The framework is one repository and a set of published packages: the spec DSL and validator, the
 stack-independent IR, the generator SDK, the Python and TypeScript runtimes, two generator targets, the
 `aid` CLI, and three worked examples. Start with the [quickstart](#quickstart) below, or read
-[`docs/design.md`](docs/design.md) for the architecture and the IR.
+[`docs/design.md`](docs/design.md) for the original design and the IR, and
+[`docs/reference/`](docs/reference/) for what ships today.
 
 The CLI ships twenty commands: `init`, `validate`, `resolve`, `fleet`, `review`, `gen`, `dev`, `guard`, `migrate`, `ingest`, `kb`, `eval`, `cost`, `trace`, `report`, `visualize`, `doctor`, `eject`, `infra`, and `package`.
 See [`packages/cli/`](packages/cli/) for the surface each command supports.
@@ -69,7 +70,7 @@ the IR, the CLI surface, and the roadmap.
 
 | Path | Responsibility |
 | --- | --- |
-| [`docs/`](docs/) | Design documentation. [`docs/design.md`](docs/design.md) is authoritative. |
+| [`docs/`](docs/) | Documentation. [`docs/reference/`](docs/reference/) describes what ships; [`docs/design.md`](docs/design.md) is the original design record, kept for the reasoning. |
 | [`packages/spec/`](packages/spec/) | The declarative spec DSL plus JSON Schema, parser, and validator. |
 | [`packages/ir/`](packages/ir/) | The stack-independent IR: types, builder, normalization, validation. |
 | [`packages/generator-sdk/`](packages/generator-sdk/) | The generator plugin interface and determinism contract. |

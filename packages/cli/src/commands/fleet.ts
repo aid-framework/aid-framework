@@ -82,6 +82,8 @@ interface Row {
   readonly profile: string;
   readonly models: string;
   readonly regions: string;
+  readonly owners: string;
+  readonly dataClasses: string;
   readonly ceiling: string;
   readonly status: string;
   readonly applied: number;
@@ -109,6 +111,39 @@ function regionsOf(value: unknown): string {
       regions.add(deployment.region);
   }
   return regions.size === 0 ? '-' : [...regions].join(',');
+}
+
+/**
+ * Every team the customer's resolved document holds accountable, deduplicated: the
+ * project, every agent and every pipeline. Empty when the document declares none, which
+ * is what a fleet on a standard profile looks like.
+ */
+function ownersOf(value: unknown): string {
+  if (!isRecord(value)) return '-';
+  const owners = new Set<string>();
+  if (isRecord(value.project) && typeof value.project.owner === 'string') {
+    owners.add(value.project.owner);
+  }
+  for (const section of ['agents', 'pipelines'] as const) {
+    if (!isRecord(value[section])) continue;
+    for (const entry of Object.values(value[section])) {
+      if (isRecord(entry) && typeof entry.owner === 'string') owners.add(entry.owner);
+    }
+  }
+  return owners.size === 0 ? '-' : [...owners].join(',');
+}
+
+/** The classifications the customer's agents and pipelines declare, deduplicated. */
+function dataClassesOf(value: unknown): string {
+  if (!isRecord(value)) return '-';
+  const classes = new Set<string>();
+  for (const section of ['agents', 'pipelines'] as const) {
+    if (!isRecord(value[section])) continue;
+    for (const entry of Object.values(value[section])) {
+      if (isRecord(entry) && typeof entry.dataClass === 'string') classes.add(entry.dataClass);
+    }
+  }
+  return classes.size === 0 ? '-' : [...classes].join(',');
 }
 
 /**
@@ -147,6 +182,8 @@ function rowOf(resolved: ResolvedOverlay, value: unknown): Row {
     profile,
     models: pinnedModels(value),
     regions: regionsOf(value),
+    owners: ownersOf(value),
+    dataClasses: dataClassesOf(value),
     ceiling: ceilingOf(value),
     status: resolved.ok ? 'ok' : `refused (${errors.length})`,
     applied: resolved.applied.length,
@@ -231,10 +268,22 @@ export function fleet(context: CliContext, options: FleetOptions): CommandOutcom
     refused: refused.length,
   };
 
-  const header = ['customer', 'profile', 'models', 'region', 'ceiling', 'status'];
+  // The owner column appears only when at least one customer declares one, so a fleet
+  // written before 0.39 prints the same bytes it always did rather than a column of dashes.
+  const showOwners = rows.some((row) => row.owners !== '-');
+  const header = [
+    'customer',
+    'profile',
+    ...(showOwners ? ['owner'] : []),
+    'models',
+    'region',
+    'ceiling',
+    'status',
+  ];
   const body = rows.map((row) => [
     row.customer,
     row.profile,
+    ...(showOwners ? [row.owners] : []),
     row.models,
     row.regions,
     row.ceiling,
@@ -268,6 +317,8 @@ export function fleet(context: CliContext, options: FleetOptions): CommandOutcom
         profile: row.profile,
         models: row.models,
         regions: row.regions,
+        owners: row.owners,
+        dataClasses: row.dataClasses,
         costCeiling: row.ceiling,
         applied: row.applied,
         status: row.status,

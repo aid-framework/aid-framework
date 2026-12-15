@@ -77,6 +77,8 @@ export const IR_DIAGNOSTIC_CODES = {
   identityKeys: 'ir/identity-keys',
   identityConflict: 'ir/identity-conflict',
   profileApprovals: 'ir/profile-approvals',
+  ownerMissing: 'ir/owner-missing',
+  dataClassMissing: 'ir/data-class-missing',
   agentsStateStore: 'ir/agents-state-store',
   resumeUnsigned: 'ir/resume-unsigned',
   resumeReplayWeak: 'ir/resume-replay-weak',
@@ -170,6 +172,9 @@ export const IR_DIAGNOSTIC_METADATA = {
     condition: 'an eval pricing a model or knowledge base that has no cost profile',
     escalation: 'a declared budget makes it a refusal; without one it warns',
   },
+  'ir/data-class-missing': {
+    condition: 'an enterprise agent or pipeline with no declared data class',
+  },
   'ir/deploy-target-unknown': { condition: 'a deployment target that is not one of the clouds' },
   'ir/eval-metric-vacuous': {
     condition:
@@ -227,6 +232,9 @@ export const IR_DIAGNOSTIC_METADATA = {
   },
   'ir/observability-export': {
     condition: 'activity exported with `trace` off, or enterprise with no export',
+  },
+  'ir/owner-missing': {
+    condition: 'an enterprise document, agent or pipeline with no declared owner',
   },
   'ir/policy-syntax': { condition: 'a policy expression that does not parse' },
   'ir/profile-approvals': {

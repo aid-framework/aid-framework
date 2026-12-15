@@ -728,6 +728,8 @@
         "id": { "$ref": "#/$defs/identifier" },
         "identity": { "type": "string", "pattern": "^pipeline:[a-z][a-z0-9_]{0,63}$" },
         "description": { "type": "string" },
+        "owner": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$" },
+        "dataClass": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
         "trigger": { "$ref": "#/$defs/pipelineTrigger" },
         "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } },
         "errorPolicy": { "$ref": "#/$defs/errorPolicy" },
@@ -1042,6 +1044,7 @@
       "required": ["name", "namespace", "targets"],
       "properties": {
         "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$" },
+        "owner": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$" },
         "namespace": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
         "targets": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
@@ -1368,6 +1371,8 @@
       "properties": {
         "id": { "$ref": "#/$defs/identifier" },
         "name": { "type": "string" },
+        "owner": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$" },
+        "dataClass": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
         "instructions": { "type": "string" },
         "model": { "type": "string" },
         "tools": { "type": "array", "items": { "type": "string" } },

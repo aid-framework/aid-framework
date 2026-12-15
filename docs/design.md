@@ -4,8 +4,15 @@ description: "The design document: why a spec compiles to services, and the cons
 
 # Polyglot AI App Framework — Design Document
 
+> **This is the original design record, not a status page.** It was written before the
+> framework shipped, and its phase markings, gate counts and CLI list are the design at that
+> moment rather than what the tree contains today. For what exists now, read
+> [`reference/spec.md`](reference/spec.md), [`reference/cli.md`](reference/cli.md) and
+> [`features.md`](features.md); `aid validate` is the authority on what a document may
+> declare, and the [delivery playbook](guide/delivery.md) is the order to deliver in.
+
 **Name:** AID Framework (command: `aid`)
-**Status:** Draft v0.2 — AI-project edition
+**Status:** Original design record (v0.2) — kept for the reasoning, not for the current surface.
 **Goal:** Let developers *declare* an AI app — models, prompts, tools, retrieval, agents, evals, guardrails — and generate idiomatic, runnable AI services across multiple stacks, so they spend their time on domain prompts, domain tools, and evaluation criteria instead of plumbing.
 
 ---
@@ -1235,6 +1242,12 @@ Rules: semver everywhere; a published compatibility matrix; `aid doctor` reports
 ---
 
 ## 14. Roadmap
+
+> **This is the plan as written, not a status.** Every phase below has since been carried
+> out, and several constructs arrived in a different order than the one proposed here. The
+> section is kept because the *order of operations* is still the argument: contract first,
+> then the runtime, then the second target, then production concerns. For what shipped and
+> when, read [`features.md`](features.md) and [`reference/spec-changelog.md`](reference/spec-changelog.md).
 
 ### Phase 0 — Foundations (MVP, prove the thesis)
 

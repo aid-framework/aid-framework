@@ -29,7 +29,7 @@ import type { PredicateNode } from './predicate/index.js';
  * target kind. Every field is additive, so a consumer written against `0.1.0` reads a
  * `0.4.0` document without change -- it simply does not see the new keys.
  */
-export const IR_VERSION = '0.5.0';
+export const IR_VERSION = '0.6.0';
 
 export const PRIMITIVE_TYPES = ['string', 'number', 'integer', 'boolean'] as const;
 
@@ -557,6 +557,10 @@ export interface PipelineShape {
   /** Stable identity `pipeline:<id>`; derived from the id, never from content. */
   identity: string;
   description?: string;
+  /** The team accountable for it (spec 0.39). Enterprise requires one on an HTTP pipeline. */
+  owner?: string;
+  /** The highest data classification it may handle (spec 0.39). Enterprise requires one. */
+  dataClass?: string;
   trigger: PipelineTrigger;
   steps: StepShape[];
   errorPolicy: ErrorPolicy;
@@ -651,6 +655,8 @@ export interface EvalShape {
 
 export interface ProjectShape {
   name: string;
+  /** The team accountable for the service (spec 0.39). Enterprise requires one. */
+  owner?: string;
   namespace: string;
   description?: string;
   targets: string[];
@@ -932,6 +938,10 @@ export interface AgentStateShape {
 export interface AgentShape {
   id: string;
   name: string;
+  /** The team accountable for it (spec 0.39). Enterprise requires one. */
+  owner?: string;
+  /** The highest data classification it may handle (spec 0.39). Enterprise requires one. */
+  dataClass?: string;
   /** Prompt ref supplying the agent's instructions. */
   instructions: string;
   model: string;
