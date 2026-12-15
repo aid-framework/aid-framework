@@ -1,6 +1,6 @@
 {
   "name": "@aid-framework/cli",
-  "version": "0.1.210",
+  "version": "0.1.211",
   "description": "The `aid` command: scaffold a project, validate its spec, generate its code, and run its eval gate.",
   "license": "Apache-2.0",
   "repository": {
@@ -41,7 +41,8 @@
     "@aid-framework/generator-sdk": "workspace:*",
     "@aid-framework/generator-ts-vercel": "workspace:*",
     "@aid-framework/ir": "workspace:*",
-    "@aid-framework/spec": "workspace:*"
+    "@aid-framework/spec": "workspace:*",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.11"

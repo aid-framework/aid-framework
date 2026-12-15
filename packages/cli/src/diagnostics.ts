@@ -212,6 +212,15 @@ export const CLI_DIAGNOSTIC_CODES = {
   // — that is "nothing was judged" (`2`), not a verdict on a customer.
   fleetNoOverlays: 'cli/fleet-no-overlays',
   fleetDirUnreadable: 'cli/fleet-dir-unreadable',
+  fleetPortfolioConflict: 'cli/fleet-portfolio-conflict',
+  // `aid fleet --portfolio` reads the file that names many projects and their customers.
+  // A malformed manifest is a fact about that file, not about any customer, so it has its
+  // own codes; the policy codes below are verdicts on rows the manifest names.
+  portfolioUnreadable: 'cli/portfolio-unreadable',
+  portfolioInvalid: 'cli/portfolio-invalid',
+  portfolioBaseMismatch: 'cli/portfolio-base-mismatch',
+  portfolioResolvedOutdated: 'cli/portfolio-resolved-outdated',
+  portfolioOwnerMissing: 'cli/portfolio-owner-missing',
   initTemplateUnknown: 'cli/init-template-unknown',
   initTemplateConflict: 'cli/init-template-conflict',
   // `aid report` compares many deployments from files. A wrong invocation (`2`) is a
