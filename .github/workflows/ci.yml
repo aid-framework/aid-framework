@@ -656,3 +656,13 @@ jobs:
         run: >-
           node runtimes/typescript/test/conformance/run.ts --compare
           "$RUNNER_TEMP/python-verdicts.json" "$RUNNER_TEMP/typescript-verdicts.json"
+
+  # SkillSpector scans the agent skill shipped with the repository. It runs on
+  # every pull request through the reusable workflow so a skill regression fails
+  # here rather than after the skill is published or adopted.
+  skill-scan:
+    name: skill security scan
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/skill-scan.yml
