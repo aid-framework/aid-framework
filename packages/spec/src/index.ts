@@ -67,6 +67,7 @@ export {
   DEFERRED_STEP_KINDS,
   DEPLOYMENT_IMAGE_MIN_VERSION,
   GATEWAY_MIN_VERSION,
+  GATEWAY_POLICY_ENGINE_MIN_VERSION,
   GEMINI_PROVIDER_MIN_VERSION,
   GOOGLE_PROVIDER_MIN_VERSION,
   IDENTITY_VERIFIED_BY_MIN_VERSION,
@@ -110,7 +111,7 @@ import { validateSpec } from './validate.js';
 export const SPEC_VERSION = '0.1';
 
 /** The newest version this build reads. Sections above this are rejected, not ignored. */
-export const SPEC_VERSION_LATEST: SpecVersion = '0.39';
+export const SPEC_VERSION_LATEST: SpecVersion = '0.40';
 
 export interface SpecCheckResult {
   /** True when no diagnostic has `error` severity. Warnings do not fail a check. */

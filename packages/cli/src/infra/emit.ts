@@ -383,6 +383,15 @@ export interface DeployTfvars {
           readonly audience?: readonly string[];
         };
         readonly targets: readonly DeployGatewayTarget[];
+        readonly policy_engine?: {
+          readonly mode: string;
+          readonly validation_mode?: string;
+          readonly policies: readonly {
+            readonly name: string;
+            readonly description?: string;
+            readonly statement: string;
+          }[];
+        };
       }
     >
   >;
@@ -500,6 +509,15 @@ export interface DeployContext {
           };
           readonly mcpServer?: { readonly endpoint?: string };
         }[];
+        readonly policyEngine?: {
+          readonly mode: string;
+          readonly validationMode?: string;
+          readonly policies: readonly {
+            readonly name: string;
+            readonly description?: string;
+            readonly statement: string;
+          }[];
+        };
       }
     >
   >;
@@ -663,6 +681,21 @@ export function tfvars(plan: DeployPlan): DeployTfvars {
               },
             },
       ),
+      ...(gateway.policyEngine === undefined
+        ? {}
+        : {
+            policy_engine: {
+              mode: gateway.policyEngine.mode,
+              ...(gateway.policyEngine.validationMode === undefined
+                ? {}
+                : { validation_mode: gateway.policyEngine.validationMode }),
+              policies: gateway.policyEngine.policies.map((policy) => ({
+                name: policy.name,
+                ...(policy.description === undefined ? {} : { description: policy.description }),
+                statement: policy.statement,
+              })),
+            },
+          }),
     };
   }
 
@@ -862,6 +895,21 @@ export function cdkContext(plan: DeployPlan): DeployContext {
             }),
         ...(target.mcp_server === undefined ? {} : { mcpServer: { ...target.mcp_server } }),
       })),
+      ...(gateway.policy_engine === undefined
+        ? {}
+        : {
+            policyEngine: {
+              mode: gateway.policy_engine.mode,
+              ...(gateway.policy_engine.validation_mode === undefined
+                ? {}
+                : { validationMode: gateway.policy_engine.validation_mode }),
+              policies: gateway.policy_engine.policies.map((policy) => ({
+                name: policy.name,
+                ...(policy.description === undefined ? {} : { description: policy.description }),
+                statement: policy.statement,
+              })),
+            },
+          }),
     };
   }
 

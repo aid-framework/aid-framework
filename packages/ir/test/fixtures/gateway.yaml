@@ -1,4 +1,4 @@
-specVersion: "0.24"
+specVersion: "0.40"
 
 project:
   name: gateway-shape
@@ -30,6 +30,16 @@ gateways:
       kind: jwt
       discoveryUrl: https://issuer.example.com/.well-known/openid-configuration
       audience: [aid-gateway]
+    policyEngine:
+      mode: log-only
+      validationMode: fail-on-any-findings
+      policies:
+        - name: OrderLimit
+          description: Orders above 100 need a human
+          statement: |
+            permit(principal,
+              action == AgentCore::Action::"orders___submit_order",
+              resource == AgentCore::Gateway::"{{gatewayArn}}");
     targets:
       - name: orders
         kind: openApiSchema

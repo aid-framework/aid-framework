@@ -17,6 +17,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const cdk = require('aws-cdk-lib');
+const agentcore = require('aws-cdk-lib/aws-bedrockagentcore');
 const apigwv2 = require('aws-cdk-lib/aws-apigatewayv2');
 const batch = require('aws-cdk-lib/aws-batch');
 const bedrock = require('aws-cdk-lib/aws-bedrock');
@@ -29,6 +30,7 @@ const elbv2 = require('aws-cdk-lib/aws-elasticloadbalancingv2');
 const { addBatch } = require('../../generated/cdk/batch.cjs');
 const { addContainer } = require('../../generated/cdk/container.cjs');
 const { addEdge } = require('../../generated/cdk/edge.cjs');
+const { addGateway } = require('../../generated/cdk/gateway.cjs');
 const { addKnowledgeBase } = require('../../generated/cdk/knowledge-base.cjs');
 const { addServerless } = require('../../generated/cdk/serverless.cjs');
 
@@ -55,6 +57,10 @@ assert.ok(jobs.jobDefinitions.nightly, 'expected the batch job definition to be 
 const edgeApp = addEdge(stack, context, inputs);
 assert.ok(edgeApp.distribution, 'expected the edge distribution to be created');
 assert.ok(edgeApp.functions.edge, 'expected the Lambda@Edge version to be created');
+
+const gateways = addGateway(stack, context, business);
+assert.ok(gateways.support_tools.url, 'expected the gateway URL to be created');
+assert.ok(gateways.support_tools.arn, 'expected the gateway ARN to be created');
 
 const nodes = stack.node.findAll();
 const functions = nodes.filter((node) => node instanceof lambda.CfnFunction);
@@ -205,3 +211,21 @@ const associations =
 assert.strictEqual(associations.length, 1, 'expected one Lambda@Edge association');
 assert.strictEqual(associations[0].eventType, 'origin-request', 'expected an origin request');
 assert.strictEqual(associations[0].includeBody, true, 'expected the request body');
+
+// The gateway construct renders the declared policy engine, attaches it in LOG_ONLY
+// mode, and creates each policy with the gateway ARN token substituted for the
+// placeholder rather than leaving it in the Cedar statement.
+const chainedGateways = nodes.filter((node) => node instanceof agentcore.CfnGateway);
+const policyEngines = nodes.filter((node) => node instanceof agentcore.CfnPolicyEngine);
+const policies = nodes.filter((node) => node instanceof agentcore.CfnPolicy);
+assert.strictEqual(chainedGateways.length, 1, 'expected one AgentCore gateway');
+assert.strictEqual(policyEngines.length, 1, 'expected one policy engine');
+assert.strictEqual(policies.length, 1, 'expected one Cedar policy');
+assert.strictEqual(
+  chainedGateways[0].policyEngineConfiguration.mode,
+  'LOG_ONLY',
+  'expected the declared log-only enforcement mode',
+);
+const cedar = policies[0].definition.cedar.statement;
+assert.ok(cedar.includes('AgentCore::Gateway::'), 'expected the gateway resource in the statement');
+assert.ok(!cedar.includes('{{gatewayArn}}'), 'expected the gateway ARN placeholder to be resolved');

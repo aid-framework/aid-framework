@@ -1,0 +1,73 @@
+specVersion: "0.40"
+
+project:
+  name: cedar-gateway
+  namespace: aid.examples.cedar
+  description: Guards federated gateway tools with a managed Cedar policy engine.
+  targets:
+    - py-fastapi
+
+models:
+  answer:
+    provider: openai
+    modelId: gpt-4o-mini
+    apiKeyEnv: OPENAI_API_KEY
+    capabilities: [tools]
+
+prompts:
+  answer_instructions:
+    version: 1
+    model: answer
+    template: "Answer using the federated tools the gateway advertises."
+    output:
+      kind: text
+
+gateways:
+  support_tools:
+    authorizer:
+      kind: jwt
+      discoveryUrl: https://issuer.example.com/.well-known/openid-configuration
+      audience: [support-agent]
+    policyEngine:
+      mode: log-only
+      validationMode: fail-on-any-findings
+      policies:
+        - name: RefundLimit
+          description: Refunds above 1000 need a human
+          statement: |
+            permit(principal,
+              action == AgentCore::Action::"refund_target___process_refund",
+              resource == AgentCore::Gateway::"{{gatewayArn}}")
+            when {
+              context.input.amount < 1000
+            };
+        - name: DenyWrites
+          statement: |
+            forbid(principal,
+              action == AgentCore::Action::"refund_target___delete_refund",
+              resource == AgentCore::Gateway::"{{gatewayArn}}");
+    targets:
+      - name: refund_target
+        kind: openApiSchema
+        openApiSchema:
+          uri: s3://acme-gateway/refund-openapi.json
+
+pipelines:
+  ask:
+    trigger:
+      http:
+        method: post
+        path: /ask
+    steps:
+      - generate:
+          prompt: answer_instructions
+          as: reply
+
+deployments:
+  api:
+    target: container
+    streaming: false
+    secrets: []
+    runtime:
+      platform: aws-agentcore
+      gateway: support_tools

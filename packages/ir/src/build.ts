@@ -75,6 +75,8 @@ import {
   type FeedbackShape,
   type FeedbackSignalShape,
   type GatewayAuthorizerShape,
+  type GatewayPolicyEngineShape,
+  type GatewayPolicyShape,
   type GatewayShape,
   type GatewayTargetShape,
   type GenerateStep,
@@ -639,8 +641,42 @@ function buildGateways(raw: unknown): GatewayShape[] {
     };
     const description = asString(entry.description);
     if (description !== undefined) gateway.description = description;
+    const policyEngine = buildGatewayPolicyEngine(entry.policyEngine);
+    if (policyEngine !== undefined) gateway.policyEngine = policyEngine;
     return gateway;
   });
+}
+
+function buildGatewayPolicyEngine(raw: unknown): GatewayPolicyEngineShape | undefined {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const entry = raw as Record<string, unknown>;
+  const policies = Array.isArray(entry.policies)
+    ? entry.policies.flatMap((item): GatewayPolicyShape[] => {
+        const policy =
+          item !== null && typeof item === 'object' && !Array.isArray(item)
+            ? (item as Record<string, unknown>)
+            : {};
+        const name = asString(policy.name);
+        const statement = asString(policy.statement);
+        if (name === undefined || statement === undefined) return [];
+        const built: GatewayPolicyShape = { name, statement };
+        const description = asString(policy.description);
+        if (description !== undefined) built.description = description;
+        return [built];
+      })
+    : [];
+  if (policies.length === 0) return undefined;
+  const engine: GatewayPolicyEngineShape = {
+    mode: entry.mode === 'enforce' ? 'enforce' : 'log-only',
+    policies,
+  };
+  if (
+    entry.validationMode === 'fail-on-any-findings' ||
+    entry.validationMode === 'ignore-all-findings'
+  ) {
+    engine.validationMode = entry.validationMode;
+  }
+  return engine;
 }
 
 function asGatewayAuthorizer(raw: Record<string, unknown>): GatewayAuthorizerShape {

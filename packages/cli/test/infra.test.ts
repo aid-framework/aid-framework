@@ -518,6 +518,28 @@ const GATEWAY_ONLY_SPEC = GATEWAY_SPEC.replace(
   '',
 );
 
+/**
+ * The same gateway with a Cedar policy engine, from spec 0.40. The statement carries the
+ * `{{gatewayArn}}` placeholder so generation is the only thing that resolves it.
+ */
+const GATEWAY_POLICY_SPEC = GATEWAY_SPEC.replace(
+  'specVersion: "0.24"',
+  'specVersion: "0.40"',
+).replace(
+  `    targets:
+      - name: search`,
+  `    policyEngine:
+      mode: enforce
+      validationMode: ignore-all-findings
+      policies:
+        - name: SearchOnly
+          description: Search is read-only
+          statement: |
+            permit(principal, action == AgentCore::Action::"search___query", resource == AgentCore::Gateway::"{{gatewayArn}}");
+    targets:
+      - name: search`,
+);
+
 /** Everything a derived file must never contain, because the spec does not say it. */
 function assertDerivedOnly(files: Record<string, string>): void {
   for (const [path, text] of Object.entries(files)) {
@@ -847,6 +869,54 @@ describe('infra gen', () => {
     const made = scratch();
     expect(aid(made, ['infra', 'gen']).code).toBe(0);
     expect(made.walk()).not.toContain(`${GENERATED}/modules/gateway/main.tf`);
+  });
+
+  it('emits a gateway policy engine and resolves the gateway ARN placeholder', () => {
+    const made = scratchSpec(GATEWAY_POLICY_SPEC);
+    expect(aid(made, ['infra', 'gen']).code).toBe(0);
+
+    const tfvars = JSON.parse(made.read(TFVARS));
+    const engine = tfvars.gateways.partner_tools.policy_engine;
+    expect(engine.mode).toBe('enforce');
+    expect(engine.validation_mode).toBe('ignore-all-findings');
+    expect(engine.policies).toHaveLength(1);
+    expect(engine.policies[0].name).toBe('SearchOnly');
+    expect(engine.policies[0].description).toBe('Search is read-only');
+    expect(engine.policies[0].statement).toContain('{{gatewayArn}}');
+
+    const context = JSON.parse(made.read(CDK_CONTEXT));
+    expect(context.gateways.partner_tools.policyEngine.mode).toBe('enforce');
+    expect(context.gateways.partner_tools.policyEngine.validationMode).toBe('ignore-all-findings');
+    expect(context.gateways.partner_tools.policyEngine.policies[0].statement).toContain(
+      '{{gatewayArn}}',
+    );
+    expect(made.read(CDK_CONTEXT)).not.toContain('policy_engine');
+
+    const versions = made.read(`${GENERATED}/modules/gateway/versions.tf`);
+    expect(versions).toContain('version = "~> 6.50"');
+
+    const gateway = made.read(`${GENERATED}/modules/gateway/main.tf`);
+    expect(gateway).toContain('resource "aws_bedrockagentcore_policy_engine" "this"');
+    expect(gateway).toContain('resource "aws_bedrockagentcore_policy" "this"');
+    expect(gateway).toContain('dynamic "policy_engine_configuration"');
+    expect(gateway).toContain(
+      'arn  = aws_bedrockagentcore_policy_engine.this[each.key].policy_engine_arn',
+    );
+    expect(gateway).toContain(
+      'replace(each.value.statement, "{{gatewayArn}}", aws_bedrockagentcore_gateway.this[each.value.gateway].gateway_arn)',
+    );
+    expect(gateway).toContain('"enforce"  = "ENFORCE"');
+    expect(gateway).toContain('"ignore-all-findings"  = "IGNORE_ALL_FINDINGS"');
+
+    const construct = made.read(`${GENERATED}/cdk/gateway.cjs`);
+    expect(construct).toContain('new agentcore.PolicyEngine');
+    expect(construct).toContain('policyEngine.addPolicy');
+    expect(construct).toContain('agentcore.PolicyStatement.fromCedar');
+    expect(construct).toContain(
+      "policy.statement.split('{{gatewayArn}}').join(gateway.gatewayArn)",
+    );
+    expect(construct).toContain('agentcore.PolicyEngineMode.ENFORCE');
+    expect(construct).toContain('agentcore.PolicyValidationMode.IGNORE_ALL_FINDINGS');
   });
 
   it('emits derived shape only', () => {

@@ -1213,7 +1213,32 @@
         "id": { "$ref": "#/$defs/identifier" },
         "description": { "type": "string" },
         "authorizer": { "$ref": "#/$defs/gatewayAuthorizer" },
-        "targets": { "type": "array", "items": { "$ref": "#/$defs/gatewayTarget" } }
+        "targets": { "type": "array", "items": { "$ref": "#/$defs/gatewayTarget" } },
+        "policyEngine": { "$ref": "#/$defs/gatewayPolicyEngine" }
+      }
+    },
+    "gatewayPolicyEngine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "policies"],
+      "properties": {
+        "mode": { "enum": ["log-only", "enforce"] },
+        "validationMode": { "enum": ["fail-on-any-findings", "ignore-all-findings"] },
+        "policies": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/gatewayPolicy" }
+        }
+      }
+    },
+    "gatewayPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "statement"],
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "statement": { "type": "string" }
       }
     },
     "gatewayAuthorizer": {

@@ -733,6 +733,29 @@ export interface GatewayTargetShape {
 }
 
 /**
+ * One Cedar policy in a gateway policy engine, from spec 0.40. The statement is the
+ * author's text and may carry the `{{gatewayArn}}` placeholder that each emitter replaces
+ * with its own gateway ARN reference.
+ */
+export interface GatewayPolicyShape {
+  name: string;
+  description?: string;
+  statement: string;
+}
+
+/**
+ * The managed Cedar policy engine attached to a gateway. `mode` is resolved to its
+ * documented default (`log-only`) in the builder so the emitters never have to guess;
+ * `validationMode` stays optional because the platform's default matches the documented
+ * one, and an absent field keeps the emitted resource byte-identical to not setting it.
+ */
+export interface GatewayPolicyEngineShape {
+  mode: 'log-only' | 'enforce';
+  validationMode?: 'fail-on-any-findings' | 'ignore-all-findings';
+  policies: GatewayPolicyShape[];
+}
+
+/**
  * A managed MCP endpoint (Amazon Bedrock AgentCore Gateway), from spec 0.24. The platform
  * hosts it and the targets behind it are federated tools, so a runtime reaches the
  * gateway's URL over MCP instead of carrying every tool in its image. This is federation
@@ -744,6 +767,7 @@ export interface GatewayShape {
   description?: string;
   authorizer: GatewayAuthorizerShape;
   targets: GatewayTargetShape[];
+  policyEngine?: GatewayPolicyEngineShape;
 }
 
 /**

@@ -81,6 +81,34 @@
       "retrievers": ["docs"]
     }
   },
+  "gateways": {
+    "support_tools": {
+      "envName": "AID_GATEWAY_SUPPORT_TOOLS_URL",
+      "authorizer": {
+        "kind": "jwt",
+        "discoveryUrl": "https://issuer.example.com/.well-known/openid-configuration",
+        "audience": ["aid-gateway"]
+      },
+      "targets": [
+        {
+          "name": "search",
+          "kind": "mcpServer",
+          "mcpServer": { "endpoint": "https://mcp.example.com/mcp" }
+        }
+      ],
+      "policyEngine": {
+        "mode": "log-only",
+        "validationMode": "fail-on-any-findings",
+        "policies": [
+          {
+            "name": "OrderLimit",
+            "description": "Orders above 100 need a human",
+            "statement": "permit(principal, action == AgentCore::Action::\"support_tools___orders\", resource == AgentCore::Gateway::\"{{gatewayArn}}\") when { context.input.amount < 100 };"
+          }
+        ]
+      }
+    }
+  },
   "stores": {},
   "tasks": [],
   "alarms": []

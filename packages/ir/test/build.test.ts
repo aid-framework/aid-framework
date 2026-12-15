@@ -85,6 +85,48 @@ describe('buildIR', () => {
     expect(diagnostics).toEqual([]);
   });
 
+  it('builds a gateway policy engine with the documented default mode', () => {
+    const built = buildFixture('gateway.yaml');
+    expect(built.diagnostics).toEqual([]);
+    const gateway = byId(built.ir.gateways, 'tools');
+    expect(gateway?.policyEngine).toEqual({
+      mode: 'log-only',
+      validationMode: 'fail-on-any-findings',
+      policies: [
+        {
+          name: 'OrderLimit',
+          description: 'Orders above 100 need a human',
+          statement:
+            'permit(principal,\n  action == AgentCore::Action::"orders___submit_order",\n  resource == AgentCore::Gateway::"{{gatewayArn}}");\n',
+        },
+      ],
+    });
+
+    const defaulted = buildIR({
+      specVersion: '0.40',
+      project: { name: 'defaulted' },
+      gateways: {
+        tools: {
+          authorizer: { kind: 'awsIam' },
+          targets: [
+            {
+              name: 'search',
+              kind: 'mcpServer',
+              mcpServer: { endpoint: 'https://mcp.example.com/mcp' },
+            },
+          ],
+          policyEngine: {
+            policies: [{ name: 'AllowSearch', statement: 'permit(principal, action, resource);' }],
+          },
+        },
+      },
+    });
+    expect(defaulted.ir.gateways[0]?.policyEngine).toEqual({
+      mode: 'log-only',
+      policies: [{ name: 'AllowSearch', statement: 'permit(principal, action, resource);' }],
+    });
+  });
+
   it('carries the full §7.2 top level in a stable order', () => {
     expect(Object.keys(ir)).toEqual(TOP_LEVEL_KEYS);
   });

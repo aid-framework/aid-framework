@@ -575,6 +575,51 @@ carrying both, or neither, is refused. `authorizer` is either `awsIam`, which si
 SigV4, or `jwt`, which reads an OIDC discovery document and accepts one of the listed
 audiences.
 
+**Cedar-governed gateways**: from spec `0.40` a gateway may declare a managed Cedar
+`policyEngine` (AWS AgentCore Policy) that evaluates every tool call crossing the gateway.
+The gateway authorizer still authenticates the caller; Cedar decides whether that
+authenticated principal may invoke the tool. `mode: log-only` is the default and records
+decisions without denying calls, so a policy engine can be attached safely before
+`mode: enforce` applies it. `validationMode` defaults to `fail-on-any-findings`. Statements
+are authored explicitly in Cedar, not translated from `PolicyExpr`:
+
+```yaml
+gateways:
+  support_tools:
+    authorizer:
+      kind: jwt
+      discoveryUrl: https://login.example.com/.well-known/openid-configuration
+      audience: [support-agent]
+    policyEngine:
+      mode: enforce
+      policies:
+        - name: RefundLimit
+          description: Refunds above 1000 need a human
+          statement: |
+            permit(principal,
+              action == AgentCore::Action::"refund_target___process_refund",
+              resource == AgentCore::Gateway::"{{gatewayArn}}")
+            when {
+              context.input.amount < 1000
+            };
+    targets:
+      - name: refund_target
+        kind: openApiSchema
+        openApiSchema:
+          uri: s3://acme-tools/refund.openapi.json
+```
+
+`{{gatewayArn}}` is the only placeholder accepted, and each emitter replaces it with the
+generated gateway ARN reference so resource ordering creates the gateway before the policy
+and no ARN is written twice. A `jwt` gateway yields `AgentCore::OAuthUser` principals while
+an `awsIam` gateway yields `AgentCore::IamEntity`; a policy written for one principal type
+does not apply to the other. Action names follow the gateway's target and tool
+(`AgentCore::Action::"<target>___<tool>"`), so inspect the gateway's tool schema after the
+target exists if a tool name differs. Both the OpenTofu module and the CDK construct emit
+the engine, each policy and the attachment; the OpenTofu module requires AWS provider
+`~> 6.50`. An engine with no policies, an invalid mode or validation mode, an invalid or
+duplicate policy name, and an unknown placeholder are refused with named diagnostics.
+
 A runtime on `aws-agentcore` names the gateway it reaches; its own fields are unchanged,
 aside from the platform and this one name:
 
@@ -604,6 +649,7 @@ Covers:
 
 - **Agents and handoffs**
 - **Tools federated behind a managed MCP endpoint**
+- **Cedar-governed gateways**
 
 ## Deployment and infrastructure
 

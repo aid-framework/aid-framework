@@ -36,6 +36,19 @@ variable "gateways" {
         endpoint = optional(string, "")
       }), null)
     }))
+    # The optional Cedar policy engine. Null keeps a gateway without one byte-identical
+    # to the pre-0.40 module; when present, its policies are evaluated on every tool call.
+    policy_engine = optional(object({
+      # `log-only` or `enforce`; the CLI already resolved the documented default.
+      mode = string
+      # Empty means the provider default (`FAIL_ON_ANY_FINDINGS`).
+      validation_mode = optional(string, "")
+      policies = list(object({
+        name        = string
+        description = optional(string, "")
+        statement   = string
+      }))
+    }), null)
   }))
   default = {}
 }

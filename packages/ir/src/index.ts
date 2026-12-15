@@ -217,6 +217,8 @@ export type {
   EvalTarget,
   EvalTargetKind,
   GatewayAuthorizerShape,
+  GatewayPolicyEngineShape,
+  GatewayPolicyShape,
   GatewayShape,
   GatewayTargetShape,
   GatewayTargetSourceShape,

@@ -598,6 +598,20 @@ export const SHIPPED_FEATURES = [
     since: '0.1.139',
   },
   {
+    id: 'cedar-gateway-policies',
+    maturity: 'emitted',
+    evidence: {
+      path: 'packages/cli/src/infra/modules/gateway.ts',
+      marker: 'aws_bedrockagentcore_policy_engine',
+    },
+    title: 'Cedar-governed gateways',
+    detail:
+      'A gateway can declare a managed Cedar policy engine (`gateways[].policyEngine`, spec 0.40) with its mode, validation mode and named Cedar policies. Both the OpenTofu module and the CDK construct render the engine, its policies and the gateway attachment, substituting the generated gateway ARN for `{{gatewayArn}}`; `log-only` records decisions before `enforce` applies them, and statements are authored explicitly rather than translated from `PolicyExpr`.',
+    declaredBy: 'gateways[].policyEngine',
+    href: './reference/spec.md#gatewaypolicyengine',
+    since: '0.1.218',
+  },
+  {
     id: 'profiles',
     maturity: 'enforced',
     evidence: {
@@ -1267,7 +1281,13 @@ export const CAPABILITY_FAMILIES = [
       'The plumbing is generated and the tool bodies stay yours; a loop that could run unbounded or unpriced is refused.',
     declaredBy: 'agents[], tools[]',
     href: './reference/spec.md#agent',
-    featureIds: ['agents', 'human-in-the-loop', 'durable-state', 'agentcore-gateway'],
+    featureIds: [
+      'agents',
+      'human-in-the-loop',
+      'durable-state',
+      'agentcore-gateway',
+      'cedar-gateway-policies',
+    ],
   },
   {
     id: 'deploy',
