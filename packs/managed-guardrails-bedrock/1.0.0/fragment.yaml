@@ -1,0 +1,18 @@
+# Reference this guardrail from the agents and pipelines that should use it:
+#   guardrails: [pack_bedrock_screen]
+# The deployment must be on AWS (the infra modules create the aws_bedrock_guardrail
+# resource and wire BEDROCK_GUARDRAIL_ID / BEDROCK_GUARDRAIL_VERSION).
+guardrails:
+  pack_bedrock_screen:
+    engine: bedrock
+    stages: [input, output]
+    action: block
+    bedrock:
+      content:
+        hate: high
+        violence: medium
+        misconduct: medium
+      pii: [email, phone, credit-card]
+    onFail:
+      message: The AWS Bedrock managed guardrail refused this content.
+      log: true

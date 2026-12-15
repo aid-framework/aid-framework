@@ -1,10 +1,11 @@
 # `examples/scenarios/`
 
-Four specs, each a whole delivery situation rather than a language tour. They exist to be read and
+Five specs, each a whole delivery situation rather than a language tour. They exist to be read and
 copied. Three are the *smallest* spec that answers "what does this look like for a finance team, for a
-sales team, and for a hospital's prior-authorization desk"; the fourth, `warranty-claims`, is
-deliberately the opposite — one document that uses every shipped capability at once, so that the width
-of the framework is visible in a single place rather than assembled from four. Unlike the golden trees
+sales team, and for a hospital's prior-authorization desk"; `warranty-claims` is deliberately the
+opposite — one document that uses every shipped capability at once, so that the width of the
+framework is visible in a single place; and `resident-services` shows the managed marketplace
+guardrail path (Vertex AI Model Armor) beside enterprise controls. Unlike the golden trees
 in the parent directory, the generated code is not committed — each is compiled by `aid gen` when you
 want it, and every one passes `aid validate` today or `packages/cli/test/scenarios.test.ts` fails.
 
@@ -142,6 +143,23 @@ Unlike the others, the tool bodies ship with it: `app/business/tools/` holds the
 corpus under `app/business/policies/` is what the file-backed retriever ingests, and
 `app/approvals/assembly-version-3.md` is the record the promotion policy names. A `gen` followed by
 `aid dev` therefore runs against something rather than importing six missing modules.
+
+## `resident-services/` — enterprise profile, Model Armor managed guardrail
+
+A city resident-services desk on Google Cloud. Where `warranty-claims` uses a spec-owned AWS Bedrock
+guardrail, this scenario uses Vertex AI Model Armor as the managed guardrail engine: the template is
+own by the spec (`modelArmor` policy, requiring spec 0.15), the deployment is on GCP with a GCS audit
+sink and a generated OIDC verifier (`verifiedBy: aid` with a pinned `jwksUri`), and the write path is
+a durable-state agent that pauses for a human approver before `open_case`. The pipeline screens input
+with the same managed guardrail before any model call, and the eval carries a promotion policy with an
+approval record. It pairs with the default accelerator packs `managed-guardrails-model-armor` and
+`observability-otlp`, and shows the enterprise reference stack on a second cloud.
+
+```bash
+cd examples/scenarios/resident-services
+node ../../../packages/cli/dist/cli.js validate app/app.spec.yaml
+node ../../../packages/cli/dist/cli.js gen --dry-run
+```
 
 ## What is yours to write
 

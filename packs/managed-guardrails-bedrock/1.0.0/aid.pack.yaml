@@ -1,0 +1,8 @@
+version: 1
+name: managed-guardrails-bedrock
+packVersion: 1.0.0
+description: An AWS Bedrock managed guardrail that screens input and output text and blocks on PII, hate, violence or misconduct.
+minSpecVersion: "0.11"
+requires:
+  env: [BEDROCK_GUARDRAIL_ID, BEDROCK_GUARDRAIL_VERSION]
+fragment: fragment.yaml
