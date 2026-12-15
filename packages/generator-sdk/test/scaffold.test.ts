@@ -118,6 +118,16 @@ describe('scaffoldCi', () => {
     expect(file.content).toContain(`if [ -f ${PROFILE.dependencyManifest} ]`);
     expect(file.content).toContain("if: needs.detect.outputs.has_app == 'true'");
   });
+
+  it('checks overlays, resolved specs, portfolios and pack locks only when present', () => {
+    expect(file.content).toContain('aid fleet --portfolio aid.portfolio.yaml');
+    expect(file.content).toContain('aid fleet');
+    expect(file.content).toContain('aid resolve "$overlay" --check');
+    expect(file.content).toContain('aid pack check .');
+    // A project with no overlays or lockfiles must not fail a check for a file it lacks.
+    expect(file.content).toContain('elif [ -d customers ]; then');
+    expect(file.content).toContain("if find . -name '*.pack.lock.yaml'");
+  });
 });
 
 describe('scaffoldEvals', () => {
