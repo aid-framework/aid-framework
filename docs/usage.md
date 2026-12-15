@@ -1067,7 +1067,8 @@ Covers:
 - **A stated list of what a customer may change**
 - **One base spec, one file per customer**
 - **A fleet inventory computed from the tree**
-- **Generalized standard and enterprise bases, plus two worked golden paths**
+- **Generalized standard and enterprise bases**: two generalized base templates to specialize for
+  your domain, with `support-copilot` and `enterprise-approvals` remaining as worked golden paths.
 
 ## Authoring and inspection
 
