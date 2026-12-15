@@ -1376,10 +1376,11 @@ export interface DeploymentAuditShape {
 /**
  * The identity provider a deployment trusts, from spec 0.26.
  *
- * A reference, never a secret: `issuer` and `audience` are what a token has to claim. AID
- * generates no token verification, so `verifiedBy` (spec 0.33) names the component that
- * actually checks a token -- a `business/` callable, a gateway, or a service -- and the
- * `enterprise` profile refuses a deployment that names none.
+ * A reference, never a secret: `issuer` and `audience` are what a token has to claim.
+ * `verifiedBy` (spec 0.33) names what actually checks a token: a `business/` callable, a
+ * gateway or a service, or the literal `aid` (spec 0.35), which asks `py-fastapi` to
+ * generate the OIDC/JWKS check. The `enterprise` profile refuses a deployment that names
+ * none.
  */
 export interface DeploymentIdentityShape {
   kind: DeploymentIdentityKind;

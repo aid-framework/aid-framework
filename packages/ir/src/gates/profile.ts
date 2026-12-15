@@ -31,9 +31,10 @@
  * are real people. Those are properties of the customer's platform, not of the document,
  * and a build that guessed at them would be claiming a check it cannot run. It is for the
  * same reason that, from 0.33, the enterprise profile refuses an `identity` block with no
- * `verifiedBy`: AID generates no token verification, so the document has to name the thing
- * that does it, and the gate can check that the name is there without pretending to check
- * that the name works.
+ * `verifiedBy`: the document has to name the thing that verifies a token -- the literal
+ * `aid` asks `py-fastapi` to generate an OIDC/JWKS check, and any other value names a
+ * component the customer runs -- and the gate can check that the name is there without
+ * pretending to check that the name works.
  */
 
 import { IDENTITY_VERIFIED_BY_MIN_VERSION, specVersionAtLeast } from '@aid-framework/spec';

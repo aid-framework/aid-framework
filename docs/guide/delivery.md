@@ -331,23 +331,27 @@ and the risk that remains — beside the checklist to run before the review.
 | Private network | `deployments.<d>.network.ingress: internal` + `allowFrom` | `ir/profile-network` | Generated for a `container` deployment (an internal load balancer admitting only the declared ranges) and for `kubernetes` (a `ClusterIP` Service). Still yours: that those ranges route to it, that the VPC is peered, and that the name resolves. `network.egress` remains declaration-only |
 | Change approval | `deployments.<d>.approvals` for production | `ir/profile-approvals` | Gated and generated as a pause |
 | Eval coverage | a `gate.ci` eval claiming each HTTP pipeline | `ir/eval-uncovered` | A warning under `profile: standard`, a refusal for `enterprise` from spec `0.31` |
-| Identity | `deployments.<d>.identity` — issuer, audience, claims | `ir/profile-identity` | Gated only. **No token verification is generated** |
-| Durable state | `state`, for an agent that can pause or call a writing tool | `ir/agents-state-store`; from spec `0.32`, `ir/resume-replay-weak` | Generated into the resume route, which keeps the record of a spent checkpoint there, so a replay is refused even after a restart. The paused run itself is still carried by the checkpoint, not by this store |
+| Identity | `deployments.<d>.identity` — issuer, audience, claims | `ir/profile-identity` | Gated. With `verifiedBy: aid` (spec `0.35`), `py-fastapi` generates an OIDC/JWKS check (`JwksVerifier`); any other value names a component you provide |
+| Durable state | `state`, for an agent that can pause or call a writing tool | `ir/agents-state-store`; from spec `0.32`, `ir/resume-replay-weak` | A declared `state` store receives the paused run under a `run_id`; `POST /agents/runs/{run_id}/resume` claims it atomically and continues it across replicas and restarts. The store is not a queue and prunes expired rows on the next write; the signed checkpoint still travels back to the caller as well |
 
-The identity row is the one that decides your deployment plan, so read it as an instruction rather
-than a caveat:
+The identity row is the one that decides your deployment plan, so read the two verifier forms
+apart:
 
-- **You must put your own authentication in front of the app.** AID validates that you named an
-  identity and generates nothing that verifies a token, so the identity check is yours to wire
-  until it ships. An agent route reaches its tools with whatever principal the ASGI layer gives
-  it; nothing is synthesized, and nothing is checked.
+- **Generated verifier.** With `verifiedBy: aid` (spec `0.35`), `py-fastapi` generates the check:
+  `JwksVerifier` fetches `identity.jwksUri`, verifies the signature over the OIDC algorithms,
+  compares `iss`, `aud` and `exp`, and `current_principal` returns a `Principal` (or a `401`).
+  You still own the trust decision: the build checks that the URI is declared and `https`, not
+  that it belongs to the tenant you meant.
+- **Named component.** Any other `verifiedBy` value names the component you provide in
+  `app/business/`, at the gateway, or in a service. The generated `current_principal` stays
+  anonymous until that component is wired, so every policy requiring a signed-in caller refuses
+  rather than trusts.
 
 The checkpoint no longer travels unprotected. From spec `0.32` an agent that can pause is obliged
 to name a signing key (`state.signingKeyEnv`), and the generated route refuses a checkpoint it did
 not sign, one past its deadline, and -- where the document declares a durable `state` -- one the
 store has already spent, each as one opaque `403` that names no reason. Which check failed is
-logged against the agent id and the checkpoint nonce instead. Read the rest of this
-row the same way as the identity one:
+logged against the agent id and the checkpoint nonce instead. Read this alongside the identity row:
 
 - **A checkpoint is still a capability, and still a secret.** Signing proves the app issued it; it
   does not prove the person presenting it should have it. The signature stops an edited checkpoint

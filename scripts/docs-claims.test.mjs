@@ -27,6 +27,7 @@ import {
   isProposalPage,
   MARKDOWN_ROOTS,
   proposalStatus,
+  retiredClaims,
   roadmapStatus,
   roadmapTable,
   slugifyHeading,
@@ -710,5 +711,41 @@ describe('roadmapStatus', () => {
 
     expect(table?.rows.length).toBeGreaterThan(0);
     for (const row of table?.rows ?? []) expect(roadmapStatus(row.status)).toBeDefined();
+  });
+});
+
+describe('retiredClaims', () => {
+  it('finds both retired identity statements', () => {
+    const found = retiredClaims(
+      'No token verification is generated.\nAID generates no token verification, so wire it yourself.\n',
+    );
+
+    expect(found.map((claim) => claim.id)).toEqual([
+      'identity-not-generated',
+      'identity-not-generated',
+    ]);
+    expect(found.map((claim) => claim.line)).toEqual([1, 2]);
+  });
+
+  it('finds the retired durable-state wording', () => {
+    const found = retiredClaims('The store holds the nonce, not the run.');
+
+    expect(found).toHaveLength(1);
+    expect(found[0]?.id).toBe('durable-state-nonce-only');
+  });
+
+  it('leaves the current wording alone', () => {
+    expect(
+      retiredClaims(
+        'With `verifiedBy: aid`, `py-fastapi` generates an OIDC/JWKS check. A declared `state` store holds the paused run under `run_id`.',
+      ),
+    ).toEqual([]);
+  });
+
+  it('is absent from the live delivery guides but still readable in the historical records', () => {
+    expect(retiredClaims(read('docs/guide/delivery.md'))).toEqual([]);
+    expect(retiredClaims(read('docs/guide/boundary.md'))).toEqual([]);
+    expect(retiredClaims(read('docs/reference/spec.md'))).toEqual([]);
+    expect(retiredClaims(read('docs/reference/spec-changelog.md')).length).toBeGreaterThan(0);
   });
 });

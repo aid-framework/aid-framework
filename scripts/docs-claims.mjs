@@ -505,3 +505,50 @@ export function roadmapStatus(cell) {
   if (word === null) return undefined;
   return { status: /** @type {'Shipped' | 'Open' | 'Deferred'} */ (word[1]) };
 }
+
+/**
+ * Statements that were true of an earlier release and are now contradicted by the build.
+ *
+ * The repository keeps historical records -- RFCs, the migration guide and the spec
+ * changelog -- that must be allowed to quote an old claim, so the caller exempts those
+ * paths. Everywhere else, a sentence that says no token verification is generated or that
+ * the state store does not hold the paused run is not a simplification: it tells a
+ * delivery engineer to build a control the runtime already provides, or one it does not.
+ *
+ * The patterns are deliberately literal. A general claim-drift detector would guess; these
+ * are the exact sentences the 0.35 verifier and the durable run store retired.
+ */
+export const RETIRED_CLAIMS = Object.freeze([
+  {
+    id: 'identity-not-generated',
+    pattern:
+      /no token verification is generated|AID generates no token verification|generates nothing that verifies a token/i,
+    message:
+      'says no token verification is generated; `identity.verifiedBy: aid` (spec 0.35) generates the OIDC/JWKS check in `py-fastapi`, and any other value names a component you run',
+  },
+  {
+    id: 'durable-state-nonce-only',
+    pattern:
+      /store holds the nonce, not the run|carried by the checkpoint, not by this store|still carried by the checkpoint/i,
+    message:
+      'says the state store does not hold the paused run; a declared `state` store writes the run under `run_id` and resumes it by id',
+  },
+]);
+
+/**
+ * Every retired claim a document still repeats, with its line.
+ *
+ * @param {string} text
+ * @returns {{ line: number, id: string, message: string }[]}
+ */
+export function retiredClaims(text) {
+  const found = [];
+  text.split('\n').forEach((line, index) => {
+    for (const retired of RETIRED_CLAIMS) {
+      if (retired.pattern.test(line)) {
+        found.push({ line: index + 1, id: retired.id, message: retired.message });
+      }
+    }
+  });
+  return found;
+}
