@@ -8,23 +8,13 @@ Four layers, each with one job. Almost everything surprising about this framewor
 consequence of keeping them separate, so this page is the shortest route to the rest of the
 documentation.
 
-```text
-  app.spec.yaml          you write this
-        |
-        v
-      spec  -----------> parse, resolve, validate against JSON Schema
-        |
-        v
-       IR   -----------> stack-independent, and where every gate runs
-        |
-        v
-      plan  -----------> the exact file set one target will write
-        |
-        v
-  app/generated/**  +  app/business/**     your repository
-        |
-        v
-     runtime  --------> a library the generated code imports
+```mermaid
+flowchart TD
+  spec["app.spec.yaml<br/>you write this"] --> parse["spec<br/>parse, resolve, validate against JSON Schema"]
+  parse --> ir["IR<br/>stack-independent, and where every gate runs"]
+  ir --> plan["plan<br/>the exact file set one target will write"]
+  plan --> repo["app/generated/** + app/business/**<br/>your repository"]
+  repo --> runtime["runtime<br/>a library the generated code imports"]
 ```
 
 ## The spec is the source of truth

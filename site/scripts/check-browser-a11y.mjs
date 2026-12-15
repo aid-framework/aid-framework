@@ -188,6 +188,63 @@ async function open(origin, page, route) {
 }
 
 /**
+ * Waits until every Mermaid block on the page has settled for the wanted theme.
+ *
+ * A block that failed to parse settles as `error` too, so the wait ends and the explicit
+ * check below reports it instead of timing out the whole browser gate.
+ *
+ * @param {import('playwright').Page} page
+ * @param {string} theme
+ */
+async function waitForDiagrams(page, theme) {
+  const count = await page.evaluate(
+    () => document.querySelectorAll('.vp-doc div.language-mermaid').length,
+  );
+  if (count === 0) return;
+  await page.waitForFunction(
+    (expected) => {
+      const blocks = [...document.querySelectorAll('.vp-doc div.language-mermaid')];
+      return (
+        blocks.length > 0 &&
+        blocks.every((block) => {
+          const state = block.getAttribute('data-aid-mermaid-state');
+          return (
+            state === 'error' ||
+            (state === 'rendered' && block.getAttribute('data-aid-mermaid-theme') === expected)
+          );
+        })
+      );
+    },
+    theme,
+    { timeout: 30_000 },
+  );
+}
+
+/**
+ * Checks that every Mermaid block rendered an SVG rather than staying raw code.
+ *
+ * @param {import('playwright').Page} page
+ * @param {string} label
+ * @param {string} theme
+ */
+async function checkDiagrams(page, label, theme) {
+  const diagrams = await page.evaluate(() =>
+    [...document.querySelectorAll('.vp-doc div.language-mermaid')].map((block) => ({
+      state: block.getAttribute('data-aid-mermaid-state'),
+      svg: block.querySelector('.aid-mermaid__diagram svg') !== null,
+      sourceVisible: block.querySelector(':scope > pre')?.checkVisibility() ?? false,
+    })),
+  );
+  for (const [index, diagram] of diagrams.entries()) {
+    check(
+      diagram.state === 'rendered' && diagram.svg && !diagram.sourceVisible,
+      `${label} [${theme}] renders Mermaid diagram ${index + 1}`,
+      JSON.stringify(diagram),
+    );
+  }
+}
+
+/**
  * @param {import('playwright').Page} page
  * @returns {Promise<string>} a short description of the focused element.
  */
@@ -381,6 +438,8 @@ try {
 
     for (const theme of ['light', 'dark']) {
       await setTheme(page, theme);
+      await waitForDiagrams(page, theme);
+      await checkDiagrams(page, label, theme);
       const { violations } = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
 
       let blocking = 0;
