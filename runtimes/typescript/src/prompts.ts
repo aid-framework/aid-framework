@@ -11,6 +11,7 @@
 
 import { PromptNotFoundError, PromptRenderError } from './errors.js';
 import { repr } from './internal/json.js';
+import type { Redaction } from './redaction.js';
 import { Message } from './types.js';
 
 /** One worked example, rendered into the message list between system and user. */
@@ -233,11 +234,15 @@ export class PromptTemplate {
         )}; template uses ${[...expected].sort().join(', ') || '<none>'}`,
       );
     }
+    const bindings = Object.entries(values)
+      .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
     return new RenderedPrompt({
       name: this.name,
       version: this.version,
       text: formatTemplate(this.template, values),
       examples: this.examples,
+      bindings,
     });
   }
 }
@@ -248,17 +253,27 @@ export class RenderedPrompt {
   readonly version: string;
   readonly text: string;
   readonly examples: readonly Example[];
+  /** Every `(name, value)` pair the caller supplied, for record-time redaction. */
+  readonly bindings: readonly Redaction[];
 
   constructor(init: {
     readonly name: string;
     readonly version: string;
     readonly text: string;
     readonly examples?: readonly Example[];
+    readonly bindings?: readonly Redaction[];
   }) {
     this.name = init.name;
     this.version = init.version;
     this.text = init.text;
     this.examples = init.examples ?? [];
+    this.bindings = init.bindings ?? [];
+  }
+
+  /** The bound pairs whose variable name appears in `names`. */
+  redactions(names: Iterable<string>): Redaction[] {
+    const wanted = new Set(names);
+    return this.bindings.filter(([name]) => wanted.has(name));
   }
 
   /**

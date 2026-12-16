@@ -9,6 +9,7 @@
  */
 
 import { canonicalJson, roundTo, sha256Hex } from './internal/json.js';
+import type { Redaction } from './redaction.js';
 
 /** Who authored a message. */
 export type Role = 'system' | 'user' | 'assistant' | 'tool';
@@ -348,6 +349,8 @@ export class CompletionRequest {
   readonly maxOutputTokens: number | undefined;
   readonly tools: readonly ToolDefinition[];
   readonly stop: readonly string[];
+  /** Record-time value bindings; never sent to a provider or hashed into identity. */
+  readonly redactions: readonly Redaction[];
 
   constructor(
     init: {
@@ -356,6 +359,7 @@ export class CompletionRequest {
       readonly maxOutputTokens?: number;
       readonly tools?: readonly ToolDefinition[];
       readonly stop?: readonly string[];
+      readonly redactions?: readonly Redaction[];
     } = {},
   ) {
     this.messages = init.messages ?? [];
@@ -363,6 +367,7 @@ export class CompletionRequest {
     this.maxOutputTokens = init.maxOutputTokens;
     this.tools = init.tools ?? [];
     this.stop = init.stop ?? [];
+    this.redactions = init.redactions ?? [];
   }
 
   /** A one-message request, with an optional system turn prepended. */

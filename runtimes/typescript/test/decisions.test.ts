@@ -24,7 +24,7 @@ import {
   ProviderError,
   ProviderResponseError,
 } from '../src/index.js';
-import { TRACE_DIR_ENV } from '../src/local-trace.js';
+import { flushLocalTrace, TRACE_DIR_ENV } from '../src/local-trace.js';
 import { at } from './support.js';
 
 const API_KEY = 'ts-test-not-a-real-key';
@@ -43,7 +43,8 @@ function traceDir(): string {
   return dir;
 }
 
-function traceLines(dir: string): Record<string, unknown>[] {
+async function traceLines(dir: string): Promise<Record<string, unknown>[]> {
+  await flushLocalTrace();
   const names = readdirSync(dir).filter((name) => name.endsWith('.jsonl'));
   expect(names).toHaveLength(1);
   return readFileSync(join(dir, names[0] as string), 'utf8')
@@ -388,10 +389,10 @@ describe('cost', () => {
       },
     });
 
-    const [record = {}] = traceLines(dir);
+    const [record = {}] = await traceLines(dir);
     const attributes = record.attributes as Record<string, unknown>;
     expect(record.name).toBe(`decision ${MODEL}`);
-    expect(record.kind).toBe('decision');
+    expect(record.kind).toBe('CLIENT');
     expect(attributes[ATTRIBUTES.system]).toBe('typesafe');
     expect(attributes[ATTRIBUTES.operation]).toBe('decision');
     expect(attributes[ATTRIBUTES.inputTokens]).toBe(430);
@@ -410,7 +411,7 @@ describe('cost', () => {
       questions: { urgent: urgent() },
     });
 
-    const [record = {}] = traceLines(dir);
+    const [record = {}] = await traceLines(dir);
     const attributes = record.attributes as Record<string, unknown>;
     expect(attributes[ATTRIBUTES.costUsd]).toBeUndefined();
     expect(attributes[ATTRIBUTES.inputTokens]).toBeUndefined();

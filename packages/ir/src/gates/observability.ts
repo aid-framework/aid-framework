@@ -356,7 +356,7 @@ export function alertsGate(ir: IR, options: GateOptions): GateResult {
           code: IR_DIAGNOSTIC_CODES.alertsUnproduced,
           message: `the alerts gate rejected "${alert.id}": metric "${alert.metric}" has no recording point in this build, so the alarm would watch a series nothing writes and report no data forever`,
           path: [...base, 'metric'],
-          hint: `generate for a target that records this series. py-fastapi publishes all four when \`export: otlp\` is declared and the \`otlp\` extra is installed; a target whose manifest lacks the \`metrics\` capability records none (${silentTargets.join(', ')})`,
+          hint: `generate for a target that records this series. py-fastapi and ts-vercel publish all four when \`export: otlp\` is declared and the exporter is enabled (\`aid-runtime-python[otlp]\` on Python); a target whose manifest lacks the \`metrics\` capability records none (${silentTargets.join(', ')})`,
         }),
       );
     }

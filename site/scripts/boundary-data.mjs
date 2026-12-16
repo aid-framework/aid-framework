@@ -187,9 +187,9 @@ export const BOUNDARY_TABLE_METADATA = Object.freeze({
       'ir/export-headers-without-otlp',
     ],
     generated:
-      'The OTel spans, the declared alarms as code, and the helpers that install the exporters and flush them at shutdown',
+      'The OTel spans, the declared alarms as code, and the generated helpers that install the exporters and flush them at shutdown (Python entrypoint calls; TypeScript generated routes)',
     provide:
-      'A collector endpoint (and the `headersEnv` variable for an authenticated backend), `start_observability()`/`install_tracing()`/`shutdown_observability()` in your entrypoint, and the runtime extras',
+      'A collector endpoint (and the `headersEnv` variable for an authenticated backend), `start_observability()`/`install_tracing()`/`shutdown_observability()` in your Python entrypoint (or the generated TypeScript route lifecycle), and the Python runtime extras',
     risk: 'Traces are opt-in; a trace-only backend needs `signals: [traces]`; an undeclared signal has no dashboard',
   },
   'Promotion and self-improvement': {

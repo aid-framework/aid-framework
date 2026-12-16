@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 
 import { POST } from '../app/api/tickets/answer/route.js';
@@ -86,6 +89,50 @@ describe('route handler', () => {
     setDeps(fakeDeps());
     const result = await handleAnswerTicket({ json: async () => ({ subject: 1 }) });
     assert.equal(result.status, 400);
+  });
+
+  it('records a SERVER span with W3C parentage and flushes the local trace', async () => {
+    setDeps(fakeDeps());
+    const dir = await mkdtemp(join(tmpdir(), 'aid-support-copilot-ts-trace-'));
+    const previousDir = process.env.AID_TRACE_DIR;
+    process.env.AID_TRACE_DIR = dir;
+    try {
+      const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+      const parentSpanId = '00f067aa0ba902b7';
+      const result = await handleAnswerTicket({
+        json: async () => TICKET,
+        headers: {
+          get: (name) =>
+            name.toLowerCase() === 'traceparent' ? `00-${traceId}-${parentSpanId}-01` : null,
+        },
+      });
+      assert.equal(result.status, 200);
+      const files = await readdir(dir);
+      assert.equal(files.length, 1);
+      const text = await readFile(join(dir, files[0] ?? ''), 'utf8');
+      const records = text
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      const server = records.find((record) => record['kind'] === 'SERVER');
+      assert.ok(server !== undefined);
+      assert.equal(server['name'], 'POST /tickets/answer');
+      assert.equal(server['trace_id'], traceId);
+      assert.equal(server['parent_span_id'], parentSpanId);
+      const serverId = server['span_id'];
+      assert.equal(typeof serverId, 'string');
+      assert.ok(
+        records.some(
+          (record) => record['trace_id'] === traceId && record['parent_span_id'] === serverId,
+        ),
+      );
+      const attributes = server['attributes'] as Record<string, unknown>;
+      assert.equal(attributes['http.response.status_code'], 200);
+    } finally {
+      if (previousDir === undefined) delete process.env.AID_TRACE_DIR;
+      else process.env.AID_TRACE_DIR = previousDir;
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('is served through the Next.js route shim', async () => {

@@ -181,12 +181,17 @@ describe('ir/promotion-cost', () => {
   });
 
   it('refuses a cost allowance no target in the build can measure', () => {
-    // ts-vercel's manifest declares no `metrics`, so its runtime meters no spend and
-    // `aid eval --compare` would have nothing to judge the allowance against.
+    // A capability map that does not declare `metrics` for the target leaves no runtime
+    // metering spend, so `aid eval --compare` would have nothing to judge the allowance
+    // against. The real ts-vercel manifest does declare `metrics`; this exercises the
+    // refusal for a build whose target genuinely lacks it.
     const ir = mutateIR(SPEC);
     ir.project.targets = ['ts-vercel'];
 
-    const diagnostic = only(runGates(ir).byGate['evals/promotion'].diagnostics);
+    const diagnostic = only(
+      runGates(ir, { targetCapabilities: { 'ts-vercel': ['http-trigger', 'json-schema', 'otel'] } })
+        .byGate['evals/promotion'].diagnostics,
+    );
     expect(diagnostic.code).toBe(IR_DIAGNOSTIC_CODES.promotionCost);
     expect(diagnostic.message).toContain('no target in this build records metric spend');
     expect(diagnostic.hint).toContain('ts-vercel');

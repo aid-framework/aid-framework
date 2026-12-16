@@ -84,16 +84,20 @@ The hint is a shape, not a fix, and `export: otlp` is deliberately narrow: it st
 should go and names -- never holds -- the variable carrying the collector address. What the build
 guarantees is that the declaration cannot drift from the code. `trace` and `redact` are emitted into
 the generated span writer, `export: otlp` and its variable are recorded in the IR, an `enterprise`
-document cannot be quietly missing either half, and a target that installs no exporter refuses
-`export: otlp` rather than accept a destination nothing is sent to.
+document cannot be quietly missing either half, and both registered targets emit the exporter
+wiring that accepts it (a target that emitted none would refuse `export: otlp` rather than accept a
+destination nothing is sent to).
 
-The transport is the runtime's, and calling it is the app's. `py-fastapi` emits
+The transport is the runtime's, and calling it is explicit. `py-fastapi` emits
 `start_observability()`, `tracing_export_status()`, `metrics_export_status()`, `install_tracing()`
 and `shutdown_observability()` into `app/generated/observability.py`; the startup helpers install
 OTLP/HTTP exporters over batched processors from `aid-runtime-python[otlp]`, the middleware makes
-every request one server span, and the shutdown helper flushes buffered telemetry. Nothing is
-installed on import, so embedding AID does not decide telemetry for its host. New scaffolds derive
-the `[otlp]` extra (and `[identity]` when a generated verifier is declared) into both dependency
+every request one server span, and the shutdown helper flushes buffered telemetry. `ts-vercel`
+emits the matching TypeScript helpers into `app/generated/observability.ts`, and its generated
+routes start the exporters once, wrap each request in a SERVER span with W3C propagation, and
+flush after the span ends -- including when a streamed response closes. Nothing is installed on
+import, so embedding AID does not decide telemetry for its host. New scaffolds derive the `[otlp]`
+extra (and `[identity]` when a generated verifier is declared) into both Python dependency
 manifests; older scaffolds get a `cli/runtime-extra-missing` warning from `aid doctor`. The
 generated functions never raise: an unset endpoint, unset headers or a missing exporter comes back
 as a status whose `detail` names the fix, because telemetry that cannot start must not stop the
@@ -339,17 +343,19 @@ The evaluator refuses:
 Three things this walkthrough once called unbuilt have shipped, and keeping the differences straight
 is the point:
 
-- **The exporter is generated; calling it is the app's job.** `py-fastapi` emits
-  `start_observability()`, `install_tracing()`, `shutdown_observability()` and the per-signal
-  status helpers into `app/generated/observability.py`, and the app calls them from its entrypoint
-  and lifespan. Nothing installs on import. New scaffolds derive the runtime extras the declared
-  gates need (`aid-runtime-python[otlp]`, plus `[identity]` for `verifiedBy: aid`) into
-  `pyproject.toml` and `requirements.txt`, and `aid doctor` warns about a missing helper, shutdown
-  flush, extra or environment-variable name. Spec 0.41 adds `headersEnv`, `signals` and separate
-  metrics endpoint/headers so trace-only backends such as LangSmith and Langfuse work without a
-  vendor SDK; see the [exporter walkthrough](otel-exporter.md#trace-only-backends-langsmith-and-langfuse).
-  `ts-vercel` installs no exporter and refuses `export: otlp` instead of accepting a destination
-  nothing is sent to ([features](../features.md); `docs/rfcs/0001-agents-at-scale.md` §10.8).
+- **The exporter is generated; calling it is the app's job on Python, and the route's job on
+  TypeScript.** `py-fastapi` emits `start_observability()`, `install_tracing()`,
+  `shutdown_observability()` and the per-signal status helpers into
+  `app/generated/observability.py`, and the app calls them from its entrypoint and lifespan.
+  `ts-vercel` emits the same lifecycle into `app/generated/observability.ts`, and each generated
+  route starts the exporters once, opens a SERVER span with W3C propagation, and flushes buffered
+  telemetry before responding -- or when a streamed response closes. Nothing installs on import.
+  New scaffolds derive the runtime extras the declared gates need (`aid-runtime-python[otlp]`,
+  plus `[identity]` for `verifiedBy: aid`) into `pyproject.toml` and `requirements.txt`, and
+  `aid doctor` warns about a missing Python helper, shutdown flush, extra or environment-variable
+  name. Spec 0.41 adds `headersEnv`, `signals` and separate metrics endpoint/headers so trace-only
+  backends such as LangSmith and Langfuse work without a vendor SDK; see the
+  [exporter walkthrough](otel-exporter.md#trace-only-backends-langsmith-and-langfuse).
 - **Alerts are generated as infrastructure; dashboards are not.** Spec 0.30 adds
   `observability.alerts`: a metric, a window, a reduction and a threshold, optionally scoped to one
   agent or eval. `aid infra gen` turns each one into a real CloudWatch alarm, Cloud Monitoring policy

@@ -193,6 +193,9 @@ export function agentDocumentEntries(ir: IR): Record<string, unknown> {
     memory: orderedMemory(ir).map(memoryEntry),
     guardrails: orderedGuardrails(ir).map(guardrailEntry),
     agents: orderedAgents(ir).map(agentEntry),
+    ...(ir.observability.redact.length > 0
+      ? { observability: { redact: [...ir.observability.redact] } }
+      : {}),
   };
 }
 

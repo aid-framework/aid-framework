@@ -6,16 +6,16 @@
  * consumes, this one is what the package emits from, and a test compares them. An
  * alias would make that comparison vacuous.
  *
- * Two deliberate omissions, both recorded in the README:
+ * `emitsAgainst.vectorStore` does not exist in the SDK's vocabulary. Declaring an
+ * unknown `emitsAgainst` key is a hard manifest error (`manifestEmitsAgainstUnknown`),
+ * so `pgvector` is expressed as the emitted vector-store kind instead: the IR's
+ * `stores.<id>.kind` selects the runtime store, and this target supports `pgvector`.
  *
- * - `emitsAgainst.vectorStore` does not exist in the SDK's vocabulary. Declaring an
- *   unknown `emitsAgainst` key is a hard manifest error (`manifestEmitsAgainstUnknown`),
- *   so `pgvector` is expressed as the emitted vector-store kind instead: the IR's
- *   `stores.<id>.kind` selects the runtime store, and this target supports `pgvector`.
- * - `streaming` is not declared, because the emitted code does not honour it: the route
- *   answers with one buffered body even though the TypeScript runtime's
- *   `ModelGateway.stream` can serve SSE. Declaring the capability before the emitter
- *   exists would be exactly the fail-open the capability discipline forbids.
+ * `metrics` is declared because the runtime publishes the four alert series
+ * (`agent.cost`, `agent.tokens`, `eval.cost`, `eval.latency.p95`) and the generated
+ * `observability.ts` installs the OTLP metric exporter when the document asks for one.
+ * `agent-evals` is not declared: its eval module samples one prompt alias rather than
+ * running an agent offline and scoring its trajectory.
  */
 
 import {
@@ -69,6 +69,7 @@ export const TS_VERCEL_CAPABILITIES = [
   'guardrails',
   'agents',
   'cursor-memory',
+  'metrics',
 ] as const;
 
 export const TS_VERCEL_MANIFEST_INPUT: GeneratorManifestInput = {

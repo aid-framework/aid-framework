@@ -234,14 +234,17 @@ export const triageNoteStep: Step = async (context) => {
 
 /** The declared pipeline, in step order. */
 export function triagePipeline(): Pipeline {
-  return new Pipeline([
-    ['customer', triageCustomerStep],
-    ['handbook', triageHandbookStep],
-    ['ranked', triageRankedStep],
-    ['answer', triageAnswerStep],
-    ['triageStep4GuardStep', triageStep4GuardStep],
-    ['triageStep5BranchStep', triageStep5BranchStep],
-    ['triageStep6ParallelStep', triageStep6ParallelStep],
-    ['note', triageNoteStep],
-  ]);
+  return new Pipeline(
+    [
+      ['customer', triageCustomerStep],
+      ['handbook', triageHandbookStep],
+      ['ranked', triageRankedStep],
+      ['answer', triageAnswerStep],
+      ['triageStep4GuardStep', triageStep4GuardStep],
+      ['triageStep5BranchStep', triageStep5BranchStep],
+      ['triageStep6ParallelStep', triageStep6ParallelStep],
+      ['note', triageNoteStep],
+    ],
+    { name: 'triage' },
+  );
 }

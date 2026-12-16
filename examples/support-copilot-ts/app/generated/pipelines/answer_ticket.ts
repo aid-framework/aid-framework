@@ -68,9 +68,12 @@ export const answerTicketAnswerStep: Step = async (context) => {
 
 /** The declared pipeline, in step order. */
 export function answerTicketPipeline(): Pipeline {
-  return new Pipeline([
-    ['customer', answerTicketCustomerStep],
-    ['handbook', answerTicketHandbookStep],
-    ['answer', answerTicketAnswerStep],
-  ]);
+  return new Pipeline(
+    [
+      ['customer', answerTicketCustomerStep],
+      ['handbook', answerTicketHandbookStep],
+      ['answer', answerTicketAnswerStep],
+    ],
+    { name: 'answer_ticket' },
+  );
 }

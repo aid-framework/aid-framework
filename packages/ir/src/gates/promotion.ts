@@ -157,7 +157,7 @@ function policyDiagnostics(
           code: IR_DIAGNOSTIC_CODES.promotionCost,
           message: `the promotion gate rejected "${evalShape.id}": allowedCostIncrease is ${promotion.allowedCostIncrease} but no target in this build records metric spend, so \`aid eval --compare\` would have no cost measurement to judge the allowance against`,
           path: [...path, 'allowedCostIncrease'],
-          hint: `generate for py-fastapi, whose runtime meters spend through the gateway ledger and records it in a baseline. A target whose manifest lacks the \`metrics\` capability records none (${silent.join(', ')})`,
+          hint: `generate for a target whose runtime meters spend, such as py-fastapi or ts-vercel, which record it through the gateway ledger and in a baseline. A target whose manifest lacks the \`metrics\` capability records none (${silent.join(', ')})`,
         }),
       );
     }

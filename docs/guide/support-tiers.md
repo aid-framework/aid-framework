@@ -59,14 +59,15 @@ controls in the contract.
 | Generator | `py-fastapi` (full capability) |
 | Generator | `ts-vercel` (declared subset) |
 | Cloud | `aws` or `gcp`; Kubernetes via Helm |
-| Evals | CI-gating evals in `py-fastapi`; `ts-vercel` refuses agent evals and metrics/alerts with named diagnostics |
+| Evals | CI-gating evals in both targets; `ts-vercel` refuses agent evals (`ir/eval-trajectory`); both targets declare `metrics` and emit the alert series |
 | Identity and state | generated OIDC verifier and durable state are Python-only; TypeScript services rely on a named component and deployment platform |
 
 `ts-vercel` is the standard stack on Vercel and the supported TypeScript target. Its manifest
-declares no `agent-evals`, `metrics` or alerts capability, so a spec that asks for an alert
-or an agent eval on that target is refused (`ir/alerts-unproduced`) rather than generated as a
-silent no-op. Do not promise those capabilities on a TypeScript delivery until parity work
-lands.
+declares `agents`, `metrics` and the observability capabilities, but not `agent-evals`, so a spec
+that asks for an agent eval on that target is refused (`ir/eval-trajectory`) rather than generated
+as a silent no-op. Alerts are supported on both targets: `ts-vercel` records the four series and
+its generated routes install and flush the exporter. Do not promise `agent-evals` on a TypeScript
+delivery until parity work lands.
 
 ## The language target decision
 

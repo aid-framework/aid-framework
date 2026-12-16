@@ -194,6 +194,8 @@ export class RuntimeSpec {
    * which keeps plain request/response usage free of surprises.
    */
   readonly concurrency: number | undefined;
+  /** Field names `observability.redact` withholds from recorded agent model text. */
+  readonly redact: readonly string[];
 
   constructor(init: {
     readonly models: ReadonlyMap<string, ModelSpec>;
@@ -204,6 +206,7 @@ export class RuntimeSpec {
     readonly guardrails?: ReadonlyMap<string, GuardrailDefinition>;
     readonly decisions?: ReadonlyMap<string, DecisionDefinition>;
     readonly concurrency?: number;
+    readonly redact?: readonly string[];
   }) {
     this.models = init.models;
     this.fallbacks = init.fallbacks;
@@ -213,6 +216,7 @@ export class RuntimeSpec {
     this.guardrails = init.guardrails ?? new Map();
     this.decisions = init.decisions ?? new Map();
     this.concurrency = init.concurrency;
+    this.redact = init.redact ?? [];
   }
 
   agent(agentId: string): AgentDefinition {
@@ -345,6 +349,12 @@ export function fromIr(document: Record<string, unknown>): RuntimeSpec {
   const reachableFallbacks = new Map<string, readonly string[]>();
   for (const alias of models.keys()) reachableFallbacks.set(alias, fallbacks.get(alias) ?? []);
 
+  const observability =
+    typeof document.observability === 'object' &&
+    document.observability !== null &&
+    !Array.isArray(document.observability)
+      ? (document.observability as Record<string, unknown>)
+      : {};
   return new RuntimeSpec({
     models,
     fallbacks: reachableFallbacks,
@@ -354,6 +364,7 @@ export function fromIr(document: Record<string, unknown>): RuntimeSpec {
     guardrails,
     decisions,
     concurrency: concurrencyCap(document.deployments),
+    redact: strList(observability.redact ?? [], 'observability.redact'),
   });
 }
 

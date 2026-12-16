@@ -13,7 +13,7 @@ import {
   sha256Hex,
 } from '@aid-framework/generator-sdk';
 import { GENERATOR_NAME } from '../manifest.js';
-import { propertyKey, stringLiteral } from '../names.js';
+import { objectKey, stringLiteral } from '../names.js';
 
 export { GENERATED_BANNER_MARKER, sha256Hex };
 
@@ -271,7 +271,7 @@ export function tsValue(value: unknown, indent: string): string {
       a < b ? -1 : a > b ? 1 : 0,
     );
     return objectLiteral(
-      entries.map(([key, item]) => [propertyKey(key), tsValue(item, `${indent}  `)] as const),
+      entries.map(([key, item]) => [objectKey(key), tsValue(item, `${indent}  `)] as const),
       indent,
     );
   }

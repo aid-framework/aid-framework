@@ -24,6 +24,7 @@
 import { type Budget, type CostLedger, LedgerEntry } from '../cost.js';
 import { ConfigurationError } from '../errors.js';
 import { repr } from '../internal/json.js';
+import { ATTRIBUTES, retrievalSpan, withRuntimeSpan } from '../tracing.js';
 import { TokenUsage } from '../types.js';
 import { chunkerFor } from './chunking.js';
 import { cite, RetrievalResult, RetrievedItem } from './citations.js';
@@ -267,27 +268,33 @@ export class Retriever {
     options: { readonly topK?: number | null } = {},
   ): Promise<RetrievalResult> {
     const wanted = options.topK ?? this._binding.topK;
-    if (wanted < 1) {
-      throw new ConfigurationError('top_k must be at least 1');
-    }
+    const handle = retrievalSpan(this._binding.retrieverId, { topK: wanted });
+    return withRuntimeSpan(handle, async (span) => {
+      if (wanted < 1) {
+        throw new ConfigurationError('top_k must be at least 1');
+      }
 
-    const queryBatch = await this._embed([query]);
-    const vector = queryBatch.batch.vectors[0];
-    if (vector === undefined) {
-      throw new ConfigurationError('the embedder returned no vector for the query');
-    }
-    const candidates = wanted * this._candidateFactor;
-    const hits = await this._searchVector(vector, candidates);
-    const ranked = await this._rank(query, hits, candidates, this._filters);
-    let items: readonly RetrievedItem[] = toItems(ranked);
-    if (this._reranker !== null) {
-      const topN = this._binding.rerank?.topN ?? wanted;
-      items = await this._reranker.rerank(query, items, { topN });
-    }
-    return new RetrievalResult({
-      retriever: this._binding.retrieverId,
-      query,
-      items: items.slice(0, wanted),
+      const queryBatch = await this._embed([query]);
+      const vector = queryBatch.batch.vectors[0];
+      if (vector === undefined) {
+        throw new ConfigurationError('the embedder returned no vector for the query');
+      }
+      const candidates = wanted * this._candidateFactor;
+      const hits = await this._searchVector(vector, candidates);
+      const ranked = await this._rank(query, hits, candidates, this._filters);
+      let items: readonly RetrievedItem[] = toItems(ranked);
+      if (this._reranker !== null) {
+        const topN = this._binding.rerank?.topN ?? wanted;
+        items = await this._reranker.rerank(query, items, { topN });
+      }
+      const result = new RetrievalResult({
+        retriever: this._binding.retrieverId,
+        query,
+        items: items.slice(0, wanted),
+      });
+      span.setAttribute(ATTRIBUTES.retrievalItems, result.items.length);
+      span.setAttribute(ATTRIBUTES.retrievalDocIds, [...result.docIds]);
+      return result;
     });
   }
 

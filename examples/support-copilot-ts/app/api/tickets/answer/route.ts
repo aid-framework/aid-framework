@@ -15,6 +15,18 @@ import { handleAnswerTicket } from '../../../generated/routes/answer_ticket.js';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request): Promise<Response> {
-  const result = await handleAnswerTicket({ json: () => request.json() });
-  return Response.json(result.body, { status: result.status });
+  const result = await handleAnswerTicket({
+    json: () => request.json(),
+    headers: request.headers,
+  });
+  if (result.stream !== undefined) {
+    return new Response(result.stream, {
+      status: result.status,
+      ...(result.headers === undefined ? {} : { headers: { ...result.headers } }),
+    });
+  }
+  return Response.json(result.body, {
+    status: result.status,
+    ...(result.headers === undefined ? {} : { headers: { ...result.headers } }),
+  });
 }
