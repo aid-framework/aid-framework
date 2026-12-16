@@ -160,16 +160,31 @@ function decodeHeaderPart(value: string): string {
   }
 }
 
+function trimSpaceTab(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && (value.charCodeAt(start) === 0x20 || value.charCodeAt(start) === 0x09)) {
+    start += 1;
+  }
+  while (
+    end > start &&
+    (value.charCodeAt(end - 1) === 0x20 || value.charCodeAt(end - 1) === 0x09)
+  ) {
+    end -= 1;
+  }
+  return value.slice(start, end);
+}
+
 /** Parse an OTLP-style `key=value,key=value` header map, or return undefined. */
 export function parseHeaders(raw: string): Record<string, string> | undefined {
   const headers: Record<string, string> = {};
   for (const entry of raw.split(',')) {
-    const part = entry.replace(/^[ \t]+|[ \t]+$/g, '');
+    const part = trimSpaceTab(entry);
     if (part === '') continue;
     const equals = part.indexOf('=');
     if (equals < 0) return undefined;
-    const name = decodeHeaderPart(part.slice(0, equals).trim()).toLowerCase();
-    const value = decodeHeaderPart(part.slice(equals + 1).trim());
+    const name = decodeHeaderPart(trimSpaceTab(part.slice(0, equals))).toLowerCase();
+    const value = decodeHeaderPart(trimSpaceTab(part.slice(equals + 1)));
     if (!HEADER_NAME.test(name) || value === '') return undefined;
     if (hasControlCharacter(value)) return undefined;
     headers[name] = value;
@@ -281,7 +296,9 @@ function preamble(options: {
 
 /** The URL a request carrying `signal` is posted to. */
 export function signalEndpoint(endpoint: string, signal: Signal): string {
-  let trimmed = endpoint.replace(/\/+$/, '');
+  let end = endpoint.length;
+  while (end > 0 && endpoint.charCodeAt(end - 1) === 0x2f) end -= 1;
+  let trimmed = endpoint.slice(0, end);
   for (const path of SIGNAL_PATHS) {
     if (trimmed.endsWith(path)) {
       trimmed = trimmed.slice(0, -path.length);
