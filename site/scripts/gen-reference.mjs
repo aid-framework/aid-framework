@@ -991,7 +991,7 @@ function supportPage() {
   }
   lines.push('');
   lines.push(
-    "Publishing takes two steps, and declaring the export is only the first: the series appear when the application entrypoint calls `start_observability()` (or calls `metrics_export_status()` beside `tracing_export_status()`), and the entrypoint is the developer's own file, so no gate can require that call. `aid doctor` reports it as `cli/metrics-uninstalled` instead of leaving an alarm to watch an empty series; from spec 0.41 a trace-only `signals: [traces]` selection deliberately omits metrics and raises no metrics warning. The generated `shutdown_observability()` flushes buffered spans and metrics at exit, and `aid doctor` warns with `cli/observability-shutdown-missing` when the entrypoint never calls it.",
+    'Publishing takes two steps, and declaring the export is only the first. On `py-fastapi` the series appear when the developer-owned entrypoint calls `start_observability()` (or calls `metrics_export_status()` beside `tracing_export_status()`); no gate can require that call, so `aid doctor` reports it as `cli/metrics-uninstalled` instead of leaving an alarm to watch an empty series. On `ts-vercel` the generated routes call `startRouteObservability()` once and `flushTelemetry()` after each request, so a serverless host does not lose the last batch. From spec 0.41 a trace-only `signals: [traces]` selection deliberately omits metrics and raises no metrics warning. The generated `shutdown_observability()`/`shutdownObservability()` flushes buffered spans and metrics at exit, and `aid doctor` warns with `cli/observability-shutdown-missing` when a Python entrypoint never calls it.',
   );
   lines.push('');
 

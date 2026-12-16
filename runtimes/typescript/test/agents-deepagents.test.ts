@@ -75,6 +75,14 @@ class RecordingSpan {
     return this;
   }
 
+  addEvent(): this {
+    return this;
+  }
+
+  spanContext() {
+    return { traceId: '', spanId: '', traceFlags: 0 };
+  }
+
   recordException(): void {}
 
   end(): void {
@@ -273,8 +281,8 @@ describe('every model call goes through the gateway', () => {
     await harness.runtime.run('solo', PROMPT);
 
     const names = spanNamesSince(baseline);
-    expect(names.length).toBeGreaterThan(0);
-    expect(names.every((name) => name.startsWith('chat '))).toBe(true);
+    expect(names).toContain('invoke_agent solo');
+    expect(names.some((name) => name.startsWith('chat '))).toBe(true);
   });
 });
 

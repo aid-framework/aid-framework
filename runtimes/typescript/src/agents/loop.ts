@@ -1,4 +1,6 @@
+import type { Span } from '@opentelemetry/api';
 import { ConcurrencyLimiter } from '../concurrency.js';
+
 import { Budget, type CostLedger, LedgerEntry } from '../cost.js';
 import {
   AgentBudgetDegradedError,
@@ -11,9 +13,20 @@ import {
   ToolPermissionError,
 } from '../errors.js';
 import { ModelGateway } from '../gateway.js';
+import { recordAgentRun } from '../metrics.js';
 import { evaluatePolicy, Principal, policySource } from '../policy.js';
 import type { Provider } from '../providers/base.js';
+import { bindRedactions, type Redaction } from '../redaction.js';
 import { type Tool, ToolExecutor } from '../tools.js';
+import {
+  ATTRIBUTES,
+  agentSpan,
+  currentSpan,
+  recordAidAttribute,
+  recordGuardrail,
+  recordHitl,
+  withRuntimeSpan,
+} from '../tracing.js';
 import {
   type Capability,
   CompletionRequest,
@@ -92,10 +105,9 @@ import {
  * **once**, and both the step record and the ledger show the cheaper alias. It is never a
  * retry loop: a degraded frame that still does not fit fails.
  *
- * Span recording (`agent_span`, HITL and guardrail events) is not ported here: decision D-7
- * defers agent-level tracing to the layer that also gives this runtime a tracer seam, and no
- * conformance case observes a span. The observable behaviours the Python module records
- * spans *for* -- status, steps, transfer target, degradation -- are all in `RunResult`.
+ * Span recording matches the Python runtime: one `invoke_agent` span per driven frame,
+ * `aid.hitl` events for pauses and resumes, `aid.guardrail` events for every fired guardrail,
+ * and attribute records for status, steps, transfer/delegate targets and degradation.
  */
 
 /** Namespacing for the control tools. A model cannot transfer by emitting prose. */
@@ -156,6 +168,8 @@ export interface Frame {
    */
   inputChecked: boolean;
   guardrails: GuardrailRecord[];
+  /** `(name, value)` pairs `observability.redact` withholds from recorded text. */
+  redactions: Redaction[];
 }
 
 /** What a frame decided, before the run's totals are stamped on it. */
@@ -291,6 +305,7 @@ export class AgentRuntime {
       readonly principal?: Principal;
       readonly memoryKey?: string;
       readonly conversation?: readonly Message[];
+      readonly redactions?: readonly Redaction[];
     } = {},
   ): Promise<RunResult> {
     const agent = this.#spec.agent(agentId);
@@ -305,12 +320,20 @@ export class AgentRuntime {
       ],
       { path: [agent.id], memoryKey: key },
     );
+    frame.redactions.unshift(...(options.redactions ?? []));
     const startCost = this.#gateway.ledger.costUsd;
     const startTokens = this.#gateway.ledger.totalTokens;
-    const outcome = await this.#drive(frame, {
-      principal: options.principal ?? new Principal(),
-      memoryKey: key,
-    });
+    let outcome: Outcome;
+    try {
+      outcome = await this.#drive(frame, {
+        principal: options.principal ?? new Principal(),
+        memoryKey: key,
+      });
+    } catch (error) {
+      // A run stopped by a guardrail or an exhausted ceiling was already billed.
+      this.#publishSpend(agent.id, startCost, startTokens);
+      throw error;
+    }
     return this.#wrap(outcome, startCost, startTokens);
   }
 
@@ -323,11 +346,13 @@ export class AgentRuntime {
     this.#restoreLedger(checkpoint);
     const startCost = this.#gateway.ledger.costUsd;
     const startTokens = this.#gateway.ledger.totalTokens;
-    const outcome = await this.#resumeFrom(
-      checkpoint,
-      decision,
-      options.principal ?? new Principal(),
-    );
+    let outcome: Outcome;
+    try {
+      outcome = await this.#resumeFrom(checkpoint, decision, options.principal ?? new Principal());
+    } catch (error) {
+      this.#publishSpend(checkpoint.agentId, startCost, startTokens);
+      throw error;
+    }
     return this.#wrap(outcome, startCost, startTokens);
   }
 
@@ -358,7 +383,7 @@ export class AgentRuntime {
         await this.#remember(agent, answer, checkpoint.memoryKey);
         return this.#guardrailCompleted(frame, answer);
       }
-      frame.messages.push(...(await this.#observe(agent, checkpoint.calls, principal)));
+      frame.messages.push(...(await this.#observe(frame, checkpoint.calls, principal)));
     } else if (escalation !== undefined) {
       // A person declined to release what the guardrail flagged. That is a decision, not an
       // error, and the run stops here with the guardrail's own message as the answer rather
@@ -421,10 +446,36 @@ export class AgentRuntime {
     options: { readonly principal: Principal; readonly memoryKey: string },
   ): Promise<Outcome> {
     const budget = this.#budgetFor(frame);
-    return this.#runEngine(frame, {
-      ...(budget === undefined ? {} : { budget }),
-      principal: options.principal,
-      memoryKey: options.memoryKey,
+    const handle = agentSpan(frame.agent.id, frame.agent.engine);
+    return withRuntimeSpan(handle, async (span) => {
+      const scope = frame.memory.scopes.join(',');
+      if (scope !== '') span.setAttribute(ATTRIBUTES.memoryScope, scope);
+      if (frame.memory.entries > 0) {
+        span.setAttribute(ATTRIBUTES.memoryEntries, frame.memory.entries);
+      }
+      if (frame.memory.tokens > 0) {
+        span.setAttribute(ATTRIBUTES.memoryTokens, frame.memory.tokens);
+      }
+      if (frame.resumedDecision !== undefined) {
+        recordHitl(span, {
+          phase: 'resume',
+          channel: frame.resumedChannel,
+          decision: frame.resumedDecision,
+          step: frame.step,
+        });
+      }
+      const outcome = await this.#runEngine(
+        frame,
+        {
+          ...(budget === undefined ? {} : { budget }),
+          principal: options.principal,
+          memoryKey: options.memoryKey,
+        },
+        span,
+      );
+      span.setAttribute(ATTRIBUTES.agentStatus, outcome.status);
+      span.setAttribute(ATTRIBUTES.agentSteps, frame.step);
+      return outcome;
     });
   }
 
@@ -445,6 +496,7 @@ export class AgentRuntime {
       readonly principal: Principal;
       readonly memoryKey: string;
     },
+    span: Span,
   ): Promise<Outcome> {
     if (frame.agent.engine === DEEPAGENTS) {
       const { DeepAgentsEngine } = await import('./deep_agents.js');
@@ -455,7 +507,7 @@ export class AgentRuntime {
         options.memoryKey,
       );
     }
-    return this.#runLoop(frame, options);
+    return this.#runLoop(frame, options, span);
   }
 
   /**
@@ -469,6 +521,7 @@ export class AgentRuntime {
   #deepAgentsHost(): DeepAgentsHost {
     return {
       gateway: this.#gateway,
+      redact: this.#spec.redact,
       agent: (agentId) => this.#spec.agent(agentId),
       systemPrompt: (agent) => this.#spec.systemPrompt(agent),
       fallbacksFor: (alias) => this.#spec.fallbacksFor(alias),
@@ -480,7 +533,7 @@ export class AgentRuntime {
         this.#toolsByName.get(name)?.requiresConfirmation === true,
       needsApproval: (agent, calls, principal) => this.#needsApproval(agent, calls, principal),
       authorize: (agent, call, principal) => this.#authorize(agent, call, principal),
-      observe: (agent, calls, principal) => this.#observe(agent, calls, principal),
+      observe: (frame, calls, principal, owner) => this.#observe(frame, calls, principal, owner),
       checkpoint: (frame, calls, memoryKey) => this.#checkpoint(frame, calls, memoryKey),
       guardrailInput: (frame, memoryKey) => this.#guardrailText('input', frame, memoryKey, true),
       guardrailAnswer: (frame, text, memoryKey) => this.#guardrailAnswer(frame, text, memoryKey),
@@ -498,6 +551,7 @@ export class AgentRuntime {
       readonly principal: Principal;
       readonly memoryKey: string;
     },
+    span: Span | undefined = currentSpan(),
   ): Promise<Outcome> {
     const agent = frame.agent;
     const { budget, principal, memoryKey } = options;
@@ -508,12 +562,12 @@ export class AgentRuntime {
 
       if (!frame.inputChecked) {
         frame.inputChecked = true;
-        const paused = await this.#guardrailText('input', frame, memoryKey, true);
+        const paused = await this.#guardrailText('input', frame, memoryKey, true, span);
         if (paused !== undefined) return paused;
       }
 
       const request = this.#request(frame);
-      const routed = this.#route(frame, request, budget);
+      const routed = this.#route(frame, request, budget, span);
       const generation = await this.#generate(agent, routed.alias, request, budget);
       frame.step += 1;
       const record: StepDraft = {
@@ -532,7 +586,7 @@ export class AgentRuntime {
       const response = generation.response;
 
       if (response.toolCalls.length === 0) {
-        const guarded = await this.#guardrailAnswer(frame, response.text, memoryKey);
+        const guarded = await this.#guardrailAnswer(frame, response.text, memoryKey, span);
         if (typeof guarded !== 'string') return guarded;
         frame.messages.push(Message.assistant(guarded));
         await this.#remember(agent, guarded, memoryKey);
@@ -541,22 +595,44 @@ export class AgentRuntime {
 
       const control = this.#controlCall(response.toolCalls);
       if (control !== undefined) {
-        const moved = await this.#control(frame, record, control, response, {
-          ...(budget === undefined ? {} : { budget }),
-          principal,
-          memoryKey,
-        });
+        const moved = await this.#control(
+          frame,
+          record,
+          control,
+          response,
+          {
+            ...(budget === undefined ? {} : { budget }),
+            principal,
+            memoryKey,
+          },
+          span,
+        );
         if (moved !== undefined) return moved;
         continue;
       }
 
       record.kind = 'tools';
       record.toolNames = response.toolCalls.map((call) => call.name);
-      const guardResult = await this.#guardrailToolCalls(frame, response.toolCalls, memoryKey);
+      const guardResult = await this.#guardrailToolCalls(
+        frame,
+        response.toolCalls,
+        memoryKey,
+        span,
+      );
       if (guardResult.paused !== undefined) return guardResult.paused;
       frame.messages.push(Message.assistantToolCalls(response.text, guardResult.calls));
       if (this.#needsApproval(agent, guardResult.calls, principal)) {
         const checkpoint = this.#checkpoint(frame, guardResult.calls, memoryKey);
+        if (span !== undefined) {
+          recordHitl(span, {
+            phase: 'pause',
+            channel: checkpoint.channel,
+            ...(agent.approval === undefined ? {} : { when: policySource(agent.approval.when) }),
+            step: frame.step,
+          });
+          span.setAttribute(ATTRIBUTES.agentStatus, 'paused');
+          span.setAttribute(ATTRIBUTES.agentSteps, frame.step);
+        }
         return outcomeOf({
           status: 'paused',
           agentId: agent.id,
@@ -567,7 +643,7 @@ export class AgentRuntime {
         });
       }
 
-      frame.messages.push(...(await this.#observe(agent, guardResult.calls, principal)));
+      frame.messages.push(...(await this.#observe(frame, guardResult.calls, principal)));
     }
   }
 
@@ -583,6 +659,7 @@ export class AgentRuntime {
     frame: Frame,
     memoryKey: string,
     rewrite: boolean,
+    span: Span | undefined = currentSpan(),
   ): Promise<Outcome | undefined> {
     const index = lastUserIndex(frame.messages);
     const text = index === undefined ? '' : (frame.messages[index]?.content ?? '');
@@ -590,13 +667,13 @@ export class AgentRuntime {
       stageGuardrails(frame.agent, stage),
       text,
     );
-    this.#recordGuardrails(frame, verdict);
+    this.#recordGuardrails(frame, verdict, span);
     const deciding = verdict.deciding;
     if (verdict.action === ACTION_BLOCK && deciding !== undefined) {
       throw new GuardrailBlockedError(deciding.guardrail, stage, deciding.message);
     }
     if (verdict.action === ACTION_ESCALATE) {
-      return this.#guardrailPause(frame, verdict, memoryKey, [], '');
+      return this.#guardrailPause(frame, verdict, memoryKey, [], '', span);
     }
     if (rewrite && verdict.action === ACTION_REDACT && index !== undefined) {
       frame.messages[index] = Message.user(verdict.text);
@@ -611,18 +688,23 @@ export class AgentRuntime {
    * carries the text, so approving it releases this exact answer without paying for a second
    * generation.
    */
-  async #guardrailAnswer(frame: Frame, text: string, memoryKey: string): Promise<string | Outcome> {
+  async #guardrailAnswer(
+    frame: Frame,
+    text: string,
+    memoryKey: string,
+    span: Span | undefined = currentSpan(),
+  ): Promise<string | Outcome> {
     const verdict = await this.#guardrails.checkOutputAsync(
       stageGuardrails(frame.agent, GUARDRAIL_OUTPUT),
       text,
     );
-    this.#recordGuardrails(frame, verdict);
+    this.#recordGuardrails(frame, verdict, span);
     const deciding = verdict.deciding;
     if (verdict.action === ACTION_BLOCK && deciding !== undefined) {
       throw new GuardrailBlockedError(deciding.guardrail, GUARDRAIL_OUTPUT, deciding.message);
     }
     if (verdict.action === ACTION_ESCALATE) {
-      return this.#guardrailPause(frame, verdict, memoryKey, [], text);
+      return this.#guardrailPause(frame, verdict, memoryKey, [], text, span);
     }
     return verdict.action === ACTION_REDACT ? verdict.text : text;
   }
@@ -639,6 +721,7 @@ export class AgentRuntime {
     frame: Frame,
     calls: readonly ToolCall[],
     memoryKey: string,
+    span: Span | undefined = currentSpan(),
   ): Promise<{ calls: readonly ToolCall[]; paused: Outcome | undefined }> {
     const guarded: ToolCall[] = [];
     let escalation: GuardrailVerdict | undefined;
@@ -651,7 +734,7 @@ export class AgentRuntime {
         toolId,
         call.args,
       );
-      this.#recordGuardrails(frame, verdict);
+      this.#recordGuardrails(frame, verdict, span);
       const deciding = verdict.deciding;
       if (verdict.action === ACTION_BLOCK && deciding !== undefined) {
         throw new GuardrailBlockedError(deciding.guardrail, GUARDRAIL_TOOL, deciding.message);
@@ -665,15 +748,22 @@ export class AgentRuntime {
     if (escalation !== undefined) {
       return {
         calls: guarded,
-        paused: this.#guardrailPause(frame, escalation, memoryKey, guarded, ''),
+        paused: this.#guardrailPause(frame, escalation, memoryKey, guarded, '', span),
       };
     }
     return { calls: guarded, paused: undefined };
   }
 
-  /** Record what fired. Every record reaches the result, not only the deciding one. */
-  #recordGuardrails(frame: Frame, verdict: GuardrailVerdict): void {
-    frame.guardrails.push(...verdict.records);
+  /** Record what fired. Every record reaches the result and the span event. */
+  #recordGuardrails(
+    frame: Frame,
+    verdict: GuardrailVerdict,
+    span: Span | undefined = currentSpan(),
+  ): void {
+    for (const record of verdict.records) {
+      frame.guardrails.push(record);
+      if (span !== undefined) recordGuardrail(span, record);
+    }
   }
 
   /** Enter HITL for an `escalate`. A pause, never a failure. */
@@ -683,6 +773,7 @@ export class AgentRuntime {
     memoryKey: string,
     calls: readonly ToolCall[],
     text: string,
+    span: Span | undefined = currentSpan(),
   ): Outcome {
     const deciding = verdict.deciding;
     if (deciding === undefined) {
@@ -699,6 +790,16 @@ export class AgentRuntime {
       text,
     };
     const checkpoint = this.#checkpoint(frame, calls, memoryKey, escalation);
+    if (span !== undefined) {
+      recordHitl(span, {
+        phase: 'pause',
+        channel: escalation.channel,
+        when: `guardrail:${deciding.guardrail}`,
+        step: frame.step,
+      });
+      span.setAttribute(ATTRIBUTES.agentStatus, 'paused');
+      span.setAttribute(ATTRIBUTES.agentSteps, frame.step);
+    }
     return outcomeOf({
       status: 'paused',
       agentId: frame.agent.id,
@@ -720,6 +821,7 @@ export class AgentRuntime {
       readonly principal: Principal;
       readonly memoryKey: string;
     },
+    span: Span | undefined = currentSpan(),
   ): Promise<Outcome | undefined> {
     const transferring = call.name.startsWith(TRANSFER_PREFIX);
     const prefix = transferring ? TRANSFER_PREFIX : DELEGATE_PREFIX;
@@ -739,10 +841,12 @@ export class AgentRuntime {
     if (transferring) {
       record.kind = 'transfer';
       record.target = targetId;
+      if (span !== undefined) recordAidAttribute(span, 'agentTransferTo', targetId);
       return this.#transfer(frame, targetId, message, options);
     }
     record.kind = 'delegate';
     record.target = targetId;
+    if (span !== undefined) recordAidAttribute(span, 'agentDelegateTo', targetId);
     return this.#delegate(frame, call, response, targetId, message, options);
   }
 
@@ -843,13 +947,14 @@ export class AgentRuntime {
    * that holds for this principal. A model cannot repair either: the spec is what is wrong.
    */
   async #observe(
-    agent: AgentDefinition,
+    frame: Frame,
     calls: readonly ToolCall[],
     principal: Principal,
+    owner: AgentDefinition = frame.agent,
   ): Promise<Message[]> {
     const registered = new Set(this.#executor.names());
     const known = calls.filter((call) => registered.has(call.name));
-    for (const call of known) this.#authorize(agent, call, principal);
+    for (const call of known) this.#authorize(owner, call, principal);
     const results = await this.#executor.executeAll(known);
     const executed = new Map(results.map((result) => [result.callId, result]));
     const observations: Message[] = [];
@@ -869,6 +974,9 @@ export class AgentRuntime {
       }
       observations.push(Message.tool(result.callId, result.content, { name: result.name }));
     }
+    // Bound after execution: a denied call raises above, and its arguments are not
+    // something the run went on to act on.
+    this.#bindCalls(frame, calls);
     return observations;
   }
 
@@ -949,7 +1057,11 @@ export class AgentRuntime {
       const rest = messages.slice(1);
       if (head !== undefined) messages = [head, Message.system(frame.memory.context), ...rest];
     }
-    return new CompletionRequest({ messages, tools: this.#toolDefinitions(frame.agent) });
+    return new CompletionRequest({
+      messages,
+      tools: this.#toolDefinitions(frame.agent),
+      redactions: [...frame.redactions],
+    });
   }
 
   #toolDefinitions(agent: AgentDefinition): ToolDefinition[] {
@@ -1004,6 +1116,7 @@ export class AgentRuntime {
     frame: Frame,
     request: CompletionRequest,
     budget: Budget | undefined,
+    span: Span | undefined = currentSpan(),
   ): { alias: string; degradedFrom: string | undefined } {
     const agent = frame.agent;
     if (agent.onBudgetExhausted !== DEGRADE || frame.degraded) {
@@ -1035,6 +1148,11 @@ export class AgentRuntime {
     const previous = frame.alias;
     frame.alias = cheaper;
     frame.degraded = true;
+    if (span !== undefined) {
+      span.setAttribute(ATTRIBUTES.agentBudgetDegraded, true);
+      span.setAttribute(ATTRIBUTES.agentBudgetFrom, previous);
+      span.setAttribute(ATTRIBUTES.agentBudgetTo, cheaper);
+    }
     return { alias: cheaper, degradedFrom: previous };
   }
 
@@ -1159,7 +1277,7 @@ export class AgentRuntime {
     checkEngine(agent);
     const memory = await this.#memoryState(agent, options.memoryKey);
     const ledger = this.#gateway.ledger;
-    return {
+    const frame: Frame = {
       agent,
       messages: [...messages],
       alias: agent.model,
@@ -1175,13 +1293,16 @@ export class AgentRuntime {
       resumedChannel: '',
       inputChecked: false,
       guardrails: [],
+      redactions: [],
     };
+    this.#bindMessageCalls(frame);
+    return frame;
   }
 
   async #frameFrom(checkpoint: AgentCheckpoint): Promise<Frame> {
     const agent = this.#spec.agent(checkpoint.agentId);
     const memory = await this.#memoryState(agent, checkpoint.memoryKey);
-    return {
+    const frame: Frame = {
       agent,
       messages: [...checkpoint.messages],
       alias: checkpoint.alias.length > 0 ? checkpoint.alias : agent.model,
@@ -1200,7 +1321,36 @@ export class AgentRuntime {
       // that is already masked.
       inputChecked: true,
       guardrails: [...checkpoint.guardrails],
+      redactions: [],
     };
+    // The checkpoint carries the transcript, and the transcript carries the calls, so the
+    // resumed frame re-learns its bindings instead of holding unredacted state in the
+    // checkpoint.
+    this.#bindMessageCalls(frame);
+    return frame;
+  }
+
+  /** Bind the declared names against every tool call the transcript carries. */
+  #bindMessageCalls(frame: Frame): void {
+    if (this.#spec.redact.length === 0) return;
+    for (const message of frame.messages) this.#bindCalls(frame, message.toolCalls);
+  }
+
+  /**
+   * Grow the frame's bindings from the arguments the model composed.
+   *
+   * Already-bound pairs are left alone, but a new value for an already-bound name is added:
+   * two customers' addresses in one run are two values to strip.
+   */
+  #bindCalls(frame: Frame, calls: readonly ToolCall[]): void {
+    if (this.#spec.redact.length === 0) return;
+    for (const call of calls) {
+      for (const pair of bindRedactions(this.#spec.redact, call.args)) {
+        if (!frame.redactions.some(([name, value]) => name === pair[0] && value === pair[1])) {
+          frame.redactions.push(pair);
+        }
+      }
+    }
   }
 
   async #memoryState(agent: AgentDefinition, memoryKey: string): Promise<MemoryState> {
@@ -1311,18 +1461,36 @@ export class AgentRuntime {
   }
 
   #wrap(outcome: Outcome, startCost: number, startTokens: number): RunResult {
-    const ledger = this.#gateway.ledger;
+    const { costUsd, totalTokens } = this.#publishSpend(outcome.agentId, startCost, startTokens);
     return new RunResult({
       status: outcome.status,
       agentId: outcome.agentId,
       answer: outcome.answer,
       steps: outcome.steps,
       path: outcome.path,
-      costUsd: round6(Math.max(ledger.costUsd - startCost, 0)),
-      totalTokens: Math.max(ledger.totalTokens - startTokens, 0),
+      costUsd,
+      totalTokens,
       ...(outcome.checkpoint === undefined ? {} : { checkpoint: outcome.checkpoint }),
       guardrails: outcome.guardrails,
     });
+  }
+
+  /**
+   * Record what a run spent since `startCost`/`startTokens` and return those figures.
+   *
+   * Called on every assembled run, including failures, so a budget alarm does not miss
+   * the runs most likely to overspend.
+   */
+  #publishSpend(
+    agentId: string,
+    startCost: number,
+    startTokens: number,
+  ): { readonly costUsd: number; readonly totalTokens: number } {
+    const ledger = this.#gateway.ledger;
+    const costUsd = round6(Math.max(ledger.costUsd - startCost, 0));
+    const totalTokens = Math.max(ledger.totalTokens - startTokens, 0);
+    recordAgentRun({ agentId, costUsd, tokens: totalTokens });
+    return { costUsd, totalTokens };
   }
 
   /** One IR tool id, resolved or refused by name. */

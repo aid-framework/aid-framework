@@ -205,8 +205,9 @@ describe('the branch composite', () => {
     // The composite binds nothing outward, so the pipeline registers it under its own
     // constant rather than under a binding name; the `retrieve` before it still binds.
     expect(text).toContain(
-      "  return new Pipeline([\n    ['handbook', demoHandbookStep],\n" +
-        "    ['demoStep1BranchStep', demoStep1BranchStep],\n  ]);",
+      "  return new Pipeline(\n    [\n      ['handbook', demoHandbookStep],\n" +
+        "      ['demoStep1BranchStep', demoStep1BranchStep],\n    ],\n" +
+        "    { name: 'demo' },\n  );",
     );
   });
 

@@ -240,20 +240,26 @@ export function generateStep(
     readonly temperature?: number;
     readonly maxOutputTokens?: number;
     readonly fallbacks?: readonly string[];
+    readonly redact?: readonly string[];
     readonly name?: string;
   },
 ): CompositeStep {
   return named(async (context: PipelineContext): Promise<PipelineContext> => {
     const rendered = prompts.render(options.prompt, options.values ?? {}, options.version);
+    const redactions = rendered.redactions(options.redact ?? []);
 
     const call = async (text: string): Promise<string> => {
       const request =
         options.temperature === undefined && options.maxOutputTokens === undefined
-          ? CompletionRequest.prompt(text)
+          ? new CompletionRequest({
+              messages: [Message.user(text)],
+              redactions,
+            })
           : new CompletionRequest({
               messages: [Message.user(text)],
               temperature: options.temperature,
               maxOutputTokens: options.maxOutputTokens,
+              redactions,
             });
       const response = await gateway.generate(options.model, request, {
         fallbacks: options.fallbacks ?? [],

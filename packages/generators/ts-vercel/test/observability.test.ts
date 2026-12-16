@@ -1,110 +1,186 @@
 /**
- * What this target refuses to promise about spans.
+ * Observability parity for the TypeScript target.
  *
- * The manifest declares `otel`, and that declaration is true: `runtimes/typescript/src/
- * tracing.ts` records spans against the GenAI attribute schema, so an operator gets step,
- * model and tool spans in-process. It has never meant the spans leave --
- * `tracing.ts` is API-only on purpose, because "a runtime that demanded a tracer would
- * make tracing a precondition for calling a model".
- *
- * `export: otlp` asks for the leaving half. Until this gate existed the target accepted the
- * declaration and generated a deployment that names a collector in its environment and
- * sends nothing to it: the gap reads as healthy, because a service with no export looks
- * exactly like a service whose collector is quiet. The refusal is the same rule the rest
- * of `validate.ts` follows -- refuse rather than approximate -- and it names both halves of
- * the fix, since the document itself is legal.
+ * The manifest declares `otel` and `metrics`; the runtime implements the GenAI attribute
+ * schema, record-time redaction, the local JSONL sink and the OTLP/HTTP exporter, and
+ * the generated app has to wire every one of them. These tests pin the wiring the
+ * generator emits: startup helpers for both signals, a SERVER span around each request
+ * with W3C propagation and bounded serverless flush, and redaction constants feeding the
+ * generated completion requests and agent document.
  */
 
+import type { IR } from '@aid-framework/ir';
 import { describe, expect, it } from 'vitest';
-
-import { TsVercelPlanError } from '../src/errors.js';
-import { TS_VERCEL_MANIFEST } from '../src/manifest.js';
-import { planTsVercel } from '../src/plan.js';
+import { filesFor, planTsVercel } from '../src/plan.js';
 import { checkObservability } from '../src/validate.js';
-import { exampleSpecText, irForSpecText } from './helpers.js';
+import { example, exampleSpecText, irForSpecText, streamableExampleIR } from './helpers.js';
 
 const COLLECTOR_ENV = 'AID_COLLECTOR_ENDPOINT';
 
-/** The example with an export declared, at the version the section arrived in. */
-function exportedSpecText(exportKind: 'otlp' | 'none'): string {
-  return exampleSpecText()
-    .replace('specVersion: "0.2"', 'specVersion: "0.27"')
-    .replace(
-      'project:',
-      [
-        'observability:',
-        '  trace: true',
-        `  export: ${exportKind}`,
-        `  endpointEnv: ${COLLECTOR_ENV}`,
-        '',
-        'project:',
-      ].join('\n'),
-    );
+function emitted(ir: IR, suffix: string): string | undefined {
+  return filesFor(ir).find((file) => file.path.endsWith(suffix))?.content;
 }
 
-describe('exporting spans from a target that installs no exporter', () => {
-  it('refuses `export: otlp` rather than accepting a destination nothing writes to', () => {
-    const ir = irForSpecText(exportedSpecText('otlp'));
-    expect(checkObservability(ir)).toEqual([
-      {
-        code: 'observability-export-unsupported',
-        path: 'observability.export',
-        message: expect.stringContaining('installs no exporter'),
-      },
-    ]);
-  });
+/** The example with an observability block at the version the section arrived in. */
+function exportedSpecText(
+  options: {
+    readonly version?: string;
+    readonly exportKind?: 'otlp' | 'none';
+    readonly lines?: readonly string[];
+  } = {},
+): string {
+  const version = options.version ?? '0.27';
+  const exportKind = options.exportKind ?? 'otlp';
+  const lines = [
+    'observability:',
+    '  trace: true',
+    `  export: ${exportKind}`,
+    `  endpointEnv: ${COLLECTOR_ENV}`,
+    ...(options.lines ?? []),
+    '',
+    'project:',
+  ].join('\n');
+  return exampleSpecText()
+    .replace('specVersion: "0.2"', `specVersion: "${version}"`)
+    .replace('project:', lines);
+}
 
-  it('names the fix as well as the refusal, because the document is otherwise legal', () => {
-    const ir = irForSpecText(exportedSpecText('otlp'));
-    const [problem] = checkObservability(ir);
-
-    // A gate that only says "not supported" leaves the author guessing whether the
-    // document is wrong or the target is. Both ways out are named: generate it with the
-    // target that wires the exporter, or stop asking this one to export.
-    expect(problem?.message).toContain('py-fastapi');
-    expect(problem?.message).toContain('`export: none`');
-  });
-
-  it('fails generation, not only a check a caller could skip', () => {
-    const ir = irForSpecText(exportedSpecText('otlp'));
-
-    // The refusal has to reach `aid gen`. A check that only ran when someone called it
-    // would leave the default path emitting the deployment the gate exists to prevent.
-    // Collected rather than asserted inside the `catch`, so a plan that quietly succeeds
-    // fails this test instead of passing through it.
-    let thrown: unknown;
-    try {
-      planTsVercel(ir);
-    } catch (error) {
-      thrown = error;
-    }
-
-    expect(thrown).toBeInstanceOf(TsVercelPlanError);
-    const codes = (thrown as TsVercelPlanError).problems.map((problem) => problem.code);
-    expect(codes).toContain('observability-export-unsupported');
-  });
-
-  it('accepts `export: none`, which asks for nothing this target cannot do', () => {
-    // The same document with the honest half of the enum. Spans stay in-process, which is
-    // what the target has always done, so refusing this would be refusing its own
-    // behaviour.
-    const ir = irForSpecText(exportedSpecText('none'));
+describe('observability declarations are planned, not refused', () => {
+  it('accepts `export: otlp` with its endpoint variable', () => {
+    const ir = irForSpecText(exportedSpecText());
     expect(checkObservability(ir)).toEqual([]);
     expect(() => planTsVercel(ir)).not.toThrow();
   });
 
-  it('accepts a document that declares no export at all', () => {
-    const ir = irForSpecText(exampleSpecText());
+  it('accepts `observability.redact`, because the runtime binds redaction at record time', () => {
+    const ir = irForSpecText(exportedSpecText({ lines: ['  redact: [subject]'] }));
     expect(checkObservability(ir)).toEqual([]);
+    expect(() => planTsVercel(ir)).not.toThrow();
   });
 
-  it('keeps the `otel` capability, because recording spans was never the export', () => {
-    // The reconciliation this gate rests on: `otel` is about the attribute schema the
-    // runtime writes and `export` is about the transport it does not have. If `otel` were
-    // withdrawn here the refusal would be redundant and the recorded spans would be
-    // undeclared; if the refusal were dropped the declaration would be a promise the
-    // target does not keep.
-    expect(TS_VERCEL_MANIFEST.capabilities).toContain('otel');
-    expect(TS_VERCEL_MANIFEST.emitsAgainst.tracing).toBe('otel-genai');
+  it('refuses `observability.redact` for an agent document with no tool to bind', () => {
+    const ir = irForSpecText(exportedSpecText({ lines: ['  redact: [subject]'] }));
+    const problems = checkObservability({ ...ir, tools: [] });
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]?.code).toBe('unsupported-redact');
+    expect(problems[0]?.message).toContain('none of its agents declares a tool');
+  });
+
+  it('accepts `export: none` and a document that declares no export at all', () => {
+    expect(checkObservability(irForSpecText(exportedSpecText({ exportKind: 'none' })))).toEqual([]);
+    expect(checkObservability(irForSpecText(exampleSpecText()))).toEqual([]);
+  });
+
+  it('keeps `otel` and declares `metrics` alongside it, because the wiring emits both', () => {
+    expect(example().ir).toBeDefined();
+    expect(
+      filesFor(example().ir).some((file) => file.path === 'app/generated/observability.ts'),
+    ).toBe(true);
+    const helper = emitted(example().ir, '/generated/observability.ts') ?? '';
+    expect(helper).toContain('metricsExportStatus');
+    expect(helper).toContain('configureMetrics');
+    expect(helper).toContain('configureExport');
+  });
+});
+
+describe('the generated observability module', () => {
+  it('passes the declared endpoint, headers, signals and metrics destination to the runtime', () => {
+    const ir = irForSpecText(
+      exportedSpecText({
+        version: '0.41',
+        lines: [
+          '  headersEnv: COLLECTOR_HEADERS',
+          '  signals: [traces, metrics]',
+          '  metricsEndpointEnv: METRICS_ENDPOINT',
+          '  metricsHeadersEnv: METRICS_HEADERS',
+          '  redact: [subject]',
+        ],
+      }),
+    );
+    const helper = emitted(ir, '/generated/observability.ts') ?? '';
+
+    expect(helper).toContain("declared: 'otlp'");
+    expect(helper).toContain(`endpointEnv: '${COLLECTOR_ENV}'`);
+    expect(helper).toContain("headersEnv: 'COLLECTOR_HEADERS'");
+    expect(helper).toContain("metricsEndpointEnv: 'METRICS_ENDPOINT'");
+    expect(helper).toContain("metricsHeadersEnv: 'METRICS_HEADERS'");
+    expect(helper).toContain("signals: ['traces', 'metrics']");
+    expect(helper).toContain('export function startObservability(serviceName: string)');
+    expect(helper).toContain('export function startRouteObservability(): void');
+    expect(helper).toContain(
+      'export async function flushTelemetry(timeoutMs = 5000): Promise<void>',
+    );
+    expect(helper).toContain('export { flushObservability, shutdownObservability };');
+  });
+
+  it('records the resolved observability settings in generatedCapabilities()', () => {
+    const ir = irForSpecText(
+      exportedSpecText({
+        version: '0.41',
+        lines: ['  redact: [subject]', '  signals: [traces]'],
+      }),
+    );
+    const helper = emitted(ir, '/generated/observability.ts') ?? '';
+
+    expect(helper).toContain("export: 'otlp'");
+    expect(helper).toContain(`endpointEnv: '${COLLECTOR_ENV}'`);
+    expect(helper).toContain("signals: ['traces']");
+    expect(helper).toContain("redact: ['subject']");
+    expect(helper).toContain('trace: true');
+    expect(helper).toContain("'metrics'");
+    expect(helper).toContain("'streaming'");
+  });
+
+  it('emits a REDACT table and binds it into generated completion requests', () => {
+    const ir = irForSpecText(exportedSpecText({ lines: ['  redact: [subject]'] }));
+    const pipeline = emitted(ir, '/generated/pipelines/answer_ticket.ts') ?? '';
+
+    expect(pipeline).toContain("const REDACT: readonly string[] = ['subject'];");
+    expect(pipeline).toContain('redactions: rendered.redactions(REDACT)');
+  });
+
+  it('passes observability.redact into the generated agent document', () => {
+    const ir = irForSpecText(exportedSpecText({ lines: ['  redact: [subject]'] }));
+    const agents = emitted(ir, '/generated/agents.ts') ?? '';
+
+    expect(agents).toContain("observability: { redact: ['subject'] }");
+  });
+});
+
+describe('the generated route lifecycle', () => {
+  it('opens a SERVER span with W3C context and flushes telemetry before responding', () => {
+    const ir = irForSpecText(exportedSpecText());
+    const route = emitted(ir, '/generated/routes/answer_ticket.ts') ?? '';
+
+    expect(route).toContain('export interface RouteHeaders');
+    expect(route).toContain('readonly headers?: RouteHeaders;');
+    expect(route).toContain('startRouteObservability();');
+    expect(route).toContain('serverSpan(ROUTE.method, ROUTE.path, {');
+    expect(route).toContain("traceparent: request.headers?.get('traceparent') ?? undefined,");
+    expect(route).toContain("tracestate: request.headers?.get('tracestate') ?? undefined,");
+    expect(route).toContain('withActiveSpanContext(handle, async () => {');
+    expect(route).toContain("recordAidAttribute(handle.span, 'httpStatus', response.status);");
+    expect(route).toContain('handle.end();');
+    expect(route).toContain('await flushTelemetry();');
+  });
+
+  it('keeps the server span alive over a stream, parenting model spans and flushing on close', () => {
+    const ir = streamableExampleIR();
+    const route = emitted(ir, '/generated/routes/answer_ticket.ts') ?? '';
+
+    expect(route).toContain('let streamingResponse = false;');
+    expect(route).toContain('withSpanAsyncIterable(');
+    expect(route).toContain('toEventStream(');
+    expect(route).toContain('flushTelemetry,');
+    expect(route).toContain('if (!streamingResponse) {');
+  });
+
+  it('does not emit a server-only tracepath for routes that cannot stream', () => {
+    const ir = irForSpecText(exportedSpecText());
+    const route = emitted(ir, '/generated/routes/answer_ticket.ts') ?? '';
+
+    expect(route).not.toContain('withSpanAsyncIterable');
+    expect(route).not.toContain('toEventStream');
   });
 });

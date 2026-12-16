@@ -24,10 +24,12 @@ import {
   UnknownModelAliasError,
 } from './errors.js';
 import type { Provider } from './providers/base.js';
+import { redactValues } from './redaction.js';
 import {
   ATTRIBUTES,
   type LlmSpanOptions,
   llmSpan,
+  recordContent,
   recordCost,
   recordUsage,
   withLlmSpan,
@@ -48,6 +50,13 @@ export type CallHook = (entry: LedgerEntry) => void;
 
 /** An alias table entry: a bare spec, or one already pinned to an alias. */
 export type AliasEntry = ModelSpec | PinnedModel;
+
+function promptText(request: CompletionRequest): string {
+  const text = request.messages
+    .map((message) => `${message.role}: ${message.content}`)
+    .join('\n\n');
+  return redactValues(text, request.redactions);
+}
 
 export interface ModelGatewayOptions {
   readonly providers: Readonly<Record<string, Provider>>;
@@ -259,6 +268,10 @@ export class ModelGateway {
       span.recordCost(cost);
       span.span.setAttribute(ATTRIBUTES.responseModel, spec.name);
       span.span.setAttribute(ATTRIBUTES.responseFinishReasons, [finishReason]);
+      recordContent(span.span, {
+        inputText: promptText(request),
+        outputText: redactValues(text, request.redactions),
+      });
 
       const entry = {
         alias: pinned.alias,
@@ -353,6 +366,10 @@ export class ModelGateway {
         recordCost(handle.span, priced);
         handle.span.setAttribute(ATTRIBUTES.responseModel, answered.model);
         handle.span.setAttribute(ATTRIBUTES.responseFinishReasons, [answered.finishReason]);
+        recordContent(handle.span, {
+          inputText: promptText(request),
+          outputText: redactValues(answered.text, request.redactions),
+        });
         if (attempted.length > 1) {
           handle.span.setAttribute(ATTRIBUTES.attempts, [...attempted]);
         }

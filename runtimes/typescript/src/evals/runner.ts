@@ -10,6 +10,7 @@
 import { EvalError } from '../errors.js';
 import type { ModelGateway } from '../gateway.js';
 import { repr } from '../internal/json.js';
+import { recordEvalCase } from '../metrics.js';
 import { CompletionRequest, Message } from '../types.js';
 import type { Dataset, EvalCase } from './dataset.js';
 import { EvalRun, MetricRun } from './gate.js';
@@ -190,19 +191,40 @@ export function gatewayJudge(
   };
 }
 
+function runnerCost(runner: Runner): number | undefined {
+  const value = (runner as { readonly costUsd?: unknown }).costUsd;
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function spentSince(runner: Runner, before: number | undefined): number {
+  const after = runnerCost(runner);
+  if (before === undefined || after === undefined) return 0;
+  return Math.max(after - before, 0);
+}
+
 /** One pass over `dataset`, scoring every prediction with every metric. */
 export async function evaluateOnce(
   dataset: Dataset,
   runner: Runner,
   metrics: readonly Metric[],
+  options: { readonly evalId?: string } = {},
 ): Promise<DatasetRun> {
   if (metrics.length === 0) throw new RangeError('at least one metric is required');
+  const label = options.evalId ?? dataset.name;
   const outcomes: CaseOutcome[] = [];
   for (const entry of dataset.cases) {
+    const costBefore = runnerCost(runner);
+    const started = performance.now();
     const prediction = await runner(entry);
+    const latencyMs = performance.now() - started;
     const scores: MetricResult[] = [];
     for (const metric of metrics) scores.push(await metric.score(entry, prediction));
     outcomes.push(new CaseOutcome({ caseId: entry.id, prediction, scores }));
+    recordEvalCase({
+      evalId: label,
+      costUsd: spentSince(runner, costBefore),
+      latencyMs,
+    });
   }
   return new DatasetRun({
     dataset: dataset.name,
@@ -222,7 +244,7 @@ export async function runEvaluation(
   dataset: Dataset,
   runner: Runner,
   metrics: readonly Metric[],
-  options: { readonly runs?: number } = {},
+  options: { readonly runs?: number; readonly evalId?: string } = {},
 ): Promise<EvalRun> {
   const runs = options.runs ?? 5;
   if (runs < 1) throw new RangeError('runs must be at least 1');
@@ -230,7 +252,12 @@ export async function runEvaluation(
 
   const collected = new Map<string, number[]>(metrics.map((metric) => [metric.name, []]));
   for (let pass = 0; pass < runs; pass += 1) {
-    const result = await evaluateOnce(dataset, runner, metrics);
+    const result = await evaluateOnce(
+      dataset,
+      runner,
+      metrics,
+      options.evalId === undefined ? {} : { evalId: options.evalId },
+    );
     const means = result.means();
     for (const metric of metrics) {
       const bucket = collected.get(metric.name);

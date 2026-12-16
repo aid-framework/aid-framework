@@ -9,7 +9,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { localTraceEnabled, TRACE_DIR_ENV } from '../src/local-trace.js';
+import { flushLocalTrace, localTraceEnabled, TRACE_DIR_ENV } from '../src/local-trace.js';
 import { ATTRIBUTES, llmSpan, withLlmSpan } from '../src/tracing.js';
 
 const created: string[] = [];
@@ -21,7 +21,8 @@ function traceDir(): string {
   return dir;
 }
 
-function lines(dir: string): Record<string, unknown>[] {
+async function lines(dir: string): Promise<Record<string, unknown>[]> {
+  await flushLocalTrace();
   const names = readdirSync(dir).filter((name) => name.endsWith('.jsonl'));
   expect(names).toHaveLength(1);
   return readFileSync(join(dir, names[0] as string), 'utf8')
@@ -44,14 +45,14 @@ describe('localTraceEnabled', () => {
 });
 
 describe('the local trace sink', () => {
-  it('writes one line per span', () => {
+  it('writes one line per span', async () => {
     const dir = traceDir();
 
     llmSpan({ model: 'm', system: 'p', costUsd: 0.25 }).end();
 
-    const [record = {}] = lines(dir);
+    const [record = {}] = await lines(dir);
     expect(record.name).toBe('chat m');
-    expect(record.kind).toBe('chat');
+    expect(record.kind).toBe('CLIENT');
     expect(record.parent_span_id).toBeNull();
     expect((record.trace_id as string).length).toBe(32);
     expect((record.span_id as string).length).toBe(16);
@@ -68,7 +69,7 @@ describe('the local trace sink', () => {
       await withLlmSpan({ model: 'inner' }, () => Promise.resolve());
     });
 
-    const [inner = {}, outer = {}] = lines(dir);
+    const [inner = {}, outer = {}] = await lines(dir);
     expect(inner.parent_span_id).toBe(outer.span_id);
     expect(inner.trace_id).toBe(outer.trace_id);
     expect(outer.parent_span_id).toBeNull();
@@ -81,7 +82,7 @@ describe('the local trace sink', () => {
       withLlmSpan({ model: 'm' }, () => Promise.reject(new Error('kaboom'))),
     ).rejects.toThrow(/kaboom/);
 
-    const [record = {}] = lines(dir);
+    const [record = {}] = await lines(dir);
     const status = record.status as unknown as { code: string; message: string };
     expect(status.code).toBe('ERROR');
     expect(status.message).toBe('kaboom');
@@ -94,28 +95,28 @@ describe('the local trace sink', () => {
     expect(events[0]?.attributes['exception.message']).toBe('kaboom');
   });
 
-  it('coerces attributes JSON cannot hold', () => {
+  it('coerces attributes JSON cannot hold', async () => {
     const dir = traceDir();
 
     const handle = llmSpan({ model: 'm' });
     handle.span.setAttribute('infinite', Number.POSITIVE_INFINITY);
-    handle.span.setAttribute('object', {} as unknown as string);
+    handle.span.setAttribute('object', { nested: [1, true] } as unknown as string);
     handle.end();
 
-    const [record = {}] = lines(dir);
+    const [record = {}] = await lines(dir);
     const attributes = record.attributes as unknown as Record<string, unknown>;
     expect(attributes.infinite).toBe('Infinity');
-    expect(attributes.object).toBe('[object Object]');
+    expect(attributes.object).toEqual({ nested: [1, true] });
   });
 
-  it('writes one line however often the span is ended', () => {
+  it('writes one line however often the span is ended', async () => {
     const dir = traceDir();
 
     const handle = llmSpan({ model: 'm' });
     handle.end();
     handle.end();
 
-    expect(lines(dir)).toHaveLength(1);
+    expect(await lines(dir)).toHaveLength(1);
   });
 
   it('writes nothing without the variable', () => {

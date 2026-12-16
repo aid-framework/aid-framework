@@ -18,6 +18,7 @@ import type { AgentMiddleware, ToolCallHandler, ToolCallRequest } from 'langchai
 
 import { canonicalJson } from '../internal/json.js';
 import type { Principal } from '../policy.js';
+import { agentSpan, withRuntimeSpan } from '../tracing.js';
 import { ToolCall } from '../types.js';
 import type { DeepAgentsHost } from './deep_agents.js';
 import type { Frame, Outcome } from './loop.js';
@@ -86,7 +87,19 @@ export function guardrailMiddleware(options: GuardrailMiddlewareOptions): AgentM
       handler: ToolCallHandler,
     ): Promise<ToolMessage | Command> {
       const call = asCall(request.toolCall);
-      if (call.name === DELEGATE_TOOL) return await handler(request);
+      if (call.name === DELEGATE_TOOL) {
+        const targetId = call.arguments.subagent_type;
+        if (typeof targetId !== 'string') return await handler(request);
+        let target: Frame['agent'] | undefined;
+        try {
+          target = host.agent(targetId);
+        } catch {
+          // A malformed task call names no delegate; the harness rejects it before any
+          // subagent runs, so it is left for the harness to handle.
+          return await handler(request);
+        }
+        return await withRuntimeSpan(agentSpan(target.id, target.engine), () => handler(request));
+      }
 
       host.authorize(frame.agent, call, principal);
       const guarded = await host.guardrailToolCalls(frame, [call], memoryKey);

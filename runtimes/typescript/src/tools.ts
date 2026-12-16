@@ -13,9 +13,11 @@
  * failing, because a schema written for a newer draft must not reject every call.
  */
 
+import { SpanStatusCode } from '@opentelemetry/api';
 import type { ConcurrencyLimiter } from './concurrency.js';
 import { ConfigurationError, ToolExecutionError, ToolNotFoundError } from './errors.js';
 import { dumpsSorted, repr } from './internal/json.js';
+import { ATTRIBUTES, recordException, toolSpan, withRuntimeSpan } from './tracing.js';
 import { type ToolCall, ToolDefinition, ToolResult } from './types.js';
 
 /** A handler receives validated arguments and may return anything serialisable. */
@@ -213,21 +215,30 @@ export class ToolExecutor {
   }
 
   private async dispatch(call: ToolCall): Promise<ToolResult> {
-    const tool = this.require(call.name);
-    const problems = validateArguments(tool.definition.parameters as ToolParameters, call.args);
-    if (problems.length > 0) {
-      return ToolResult.fromError(
-        call,
-        `invalid arguments: ${problems.join('; ')} -- ${dumpsSorted(call.args)}`,
-      );
-    }
-    try {
-      return ToolResult.fromValue(call, await tool.handler(call.args));
-    } catch (error) {
-      const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-      if (this._strict) throw new ToolExecutionError(detail);
-      return ToolResult.fromError(call, detail);
-    }
+    const handle = toolSpan(call.name, { callId: call.id });
+    return withRuntimeSpan(handle, async (span) => {
+      const tool = this.require(call.name);
+      const problems = validateArguments(tool.definition.parameters as ToolParameters, call.args);
+      if (problems.length > 0) {
+        span.setAttribute(ATTRIBUTES.toolStatus, 'error');
+        span.setStatus({ code: SpanStatusCode.ERROR, message: 'invalid tool arguments' });
+        return ToolResult.fromError(
+          call,
+          `invalid arguments: ${problems.join('; ')} -- ${dumpsSorted(call.args)}`,
+        );
+      }
+      try {
+        const value = await tool.handler(call.args);
+        span.setAttribute(ATTRIBUTES.toolStatus, 'ok');
+        return ToolResult.fromValue(call, value);
+      } catch (error) {
+        span.setAttribute(ATTRIBUTES.toolStatus, 'error');
+        const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+        if (this._strict) throw new ToolExecutionError(detail);
+        recordException(span, error);
+        return ToolResult.fromError(call, detail);
+      }
+    });
   }
 
   /** Run calls in order. Sequential on purpose: a tool set is a transcript, not a race. */

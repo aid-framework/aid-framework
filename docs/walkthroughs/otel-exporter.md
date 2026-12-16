@@ -1,18 +1,20 @@
 ---
-description: "A walkthrough of the OTel exporter: a spec that declares a collector, the target that refuses it because it installs no exporter, the fix, and the one line in your own entrypoint that makes the other target send the spans."
+description: "A walkthrough of the OTel exporter: a spec that declares a collector, the helpers both targets generate, the lifecycle calls that make spans and metrics leave, and the LangSmith and Langfuse OTLP recipes."
 ---
 
-# Walkthrough: the exporter 0.27 declared but did not install
+# Walkthrough: the exporter 0.27 declared
 
 Spec 0.27 put `export: otlp` in the language. It declared where spans *belong*: a destination, an
 environment variable holding the collector's address, and a gate that refused a document whose
-export contradicted its tracing. What it did not do was install anything. A document could say
-`otlp` and every span still died with the process, because installing an exporter is a runtime
+export contradicted its tracing. What it did not do at first was install anything. A document could
+say `otlp` and every span still died with the process, because installing an exporter is a runtime
 decision and AID had not made one.
 
-This walkthrough is about making that decision, and about the refusal that keeps the declaration
-honest in the one target that still cannot honour it. Every console block below is real output from
-this repository's CLI, and every file shown is real generated output.
+This walkthrough is about that decision. Both registered targets -- `py-fastapi` and `ts-vercel` --
+now emit the exporter wiring the declaration names, and the exported contract is the same on both:
+OTLP/HTTP JSON, the configured endpoint and optional header variables, the resolved `signals`
+selection, W3C trace context, and a flush that bounds how long shutdown can wait. Every file shown
+below is real generated output from this repository.
 
 ## The document
 
@@ -29,59 +31,25 @@ observability:
   endpointEnv: OTEL_EXPORTER_OTLP_ENDPOINT
 ```
 
-`aid validate` accepts it. The document is not wrong; the *target* is not able to serve it.
+`aid validate` accepts it, and both registered targets can serve it.
 
-## The refusal
+## What the declaration resolves to
 
-The example's `project.targets` is `[ts-vercel]`, and `ts-vercel` records spans without installing
-an exporter. That is what its capability row says -- `otel` is declared, `emitsAgainst.tracing` is
-`otel-genai` -- and it is true: the runtime opens spans and fills them. What it never does is open a
-connection to a collector.
+Every generated observability module pins the same resolved settings: the endpoint variable's
+name (never its value), the optional header variable's name, the metrics endpoint/header overrides
+and the selected signals. `aid gen` emits that module for every document, including one that
+declares no observability block -- in that case `export` is `none`, tracing stays on in-process,
+and the startup helpers return `not-declared` without installing anything.
 
-So the generator refuses, rather than accept an address it will never write to:
+The capability row separates two claims that are easy to conflate: `otel` means *this app records
+spans*; `export: otlp` plus the emitted lifecycle means *this app ships them*. Both registered
+targets declare `otel`, `metrics` and the exporter wiring, so neither refuses `export: otlp` or
+`observability.redact` up front. A target that could not honour either would have to refuse it at
+plan time rather than accept a destination nothing sends to.
 
-```console
-$ aid gen app/app.spec.yaml --target ts-vercel --dry-run
-<spec>: error: this target records spans but installs no exporter, so `otlp` would name a collector nothing is sent to; generate this document with py-fastapi to export, or declare `export: none` to keep spans in the process [observability-export-unsupported]
-    at observability.export
-```
+## What `py-fastapi` generates
 
-Three things about that message are deliberate:
-
-- It is refused at **plan time**, inside `planTsVercel`, not by a check a caller could skip. A gate
-  that only ran when someone asked it would leave the default `aid gen` path emitting the
-  deployment the gate exists to prevent.
-- It names **both** ways out. "This target cannot do that" without a next step is a dead end, so the
-  message says which target can, and which declaration is the honest alternative.
-- It distinguishes two claims that are easy to conflate. `otel` means *this app records spans*;
-  `export` means *this app ships them*. `ts-vercel` makes the first and refuses the second. A
-  capability matrix that collapsed the two would have to lie about one of them.
-
-## The fix, if you are staying on this target
-
-Declare that the spans stay in the process, on purpose:
-
-```yaml
-observability:
-  trace: true
-  export: none
-```
-
-```console
-$ aid gen app/app.spec.yaml --target ts-vercel --dry-run
-ts-vercel: dry run, 37 created, 0 updated, 0 unchanged, 0 kept, 1 scaffold kept
-```
-
-The document generates. Nothing else moved -- the trees are byte-identical to what they were before
-`observability` was declared, because `export: none` is what an absent block already meant.
-
-That is the whole cost of the refusal: a document that wants to export has to name a target that
-can.
-
-## The fix, if you want the spans to leave
-
-Use the target that installs the exporter. The same block, generated with `py-fastapi`, is accepted
-and adds exactly one file:
+The same block, generated with `py-fastapi`, adds `app/generated/observability.py`:
 
 ```console
 $ aid gen app/app.spec.yaml --target py-fastapi --dry-run | grep observability
@@ -124,6 +92,51 @@ middleware that opens one SERVER span per HTTP request, and `shutdown_observabil
 which flushes and closes the providers the runtime installed. The status helpers report what was
 resolved: the endpoint and optional header environment-variable **names**, and the `signals`
 selection (`("traces", "metrics")` when the document omits it).
+
+## What `ts-vercel` generates
+
+The same block generated with `ts-vercel` adds `app/generated/observability.ts`:
+
+```ts
+export function tracingExportStatus(serviceName: string): ExportStatus {
+  return configureExport({
+    serviceName,
+    declared: 'otlp',
+    endpointEnv: 'OTEL_EXPORTER_OTLP_ENDPOINT',
+    signals: ['traces', 'metrics'],
+  });
+}
+
+export function startRouteObservability(): void {
+  if (routeStarted) return;
+  routeStarted = true;
+  startObservability('<project-name>');
+}
+
+export async function flushTelemetry(timeoutMs = 5000): Promise<void> {
+  try {
+    await flushObservability(timeoutMs);
+  } catch {
+    // Telemetry must never fail the request that produced it.
+  }
+  await flushLocalTrace();
+}
+```
+
+The TypeScript runtime ships a dependency-free OTLP/HTTP JSON exporter over `fetch`, so there is
+no Node OpenTelemetry SDK to choose or install. The generated module also exports
+`metricsExportStatus`, `startObservability`, `flushObservability` and `shutdownObservability`. Each
+generated route calls `startRouteObservability()` before opening its SERVER span, so a Next.js or
+serverless deployment needs no hand-written startup hook: the route starts the exporters once per
+process, opens a SERVER span for the matched method and path with any valid incoming W3C
+`traceparent`/`tracestate` as parent, runs the pipeline and its spans under that active context,
+records the HTTP status, and awaits `flushTelemetry()` -- buffered OTLP spans and metrics plus the
+local JSONL sink -- before the response resolves. A streamed response keeps the SERVER span open
+across every chunk and ends it, then flushes, when the stream closes, fails or is cancelled.
+
+A long-lived Node host that wants a graceful drain can still call `shutdownObservability()` from
+its signal handler or test teardown; the generated module re-exports the same function the Python
+entrypoint calls.
 
 ## The calls the generator cannot write
 
@@ -179,8 +192,10 @@ and periodic metric reader hold telemetry in memory between exports, so call it 
 shutdown hook or lifespan; it bounds each flush by `timeout_ms` (5000 by default), closes only
 providers AID installed, is safe to call twice, and reports failures in its status instead of
 raising during shutdown. `aid doctor` warns with `cli/observability-shutdown-missing` when the
-entrypoint calls an export helper but never calls `shutdown_observability()`, and with
+Python entrypoint calls an export helper but never calls `shutdown_observability()`, and with
 `cli/tracing-uninstalled`/`cli/metrics-uninstalled` when a declared startup helper is missing.
+On `ts-vercel` the generated routes make the startup and flush calls themselves; a long-lived Node
+host that wants a bounded drain calls the exported `shutdownObservability()` on shutdown.
 
 ## Trace-only backends: LangSmith and Langfuse
 
@@ -266,30 +281,33 @@ enabled while it runs, because the harness would emit its own spans beside AID's
 
 ## Why it is opt-in twice over
 
-The runtime could have installed an exporter on import. `import aid_runtime` would then set a global
-tracer provider, and every application embedding AID would export wherever AID decided. It cannot be
-undone: `set_tracer_provider` is one-way, so a host that wanted its own provider would have to use a
-process AID never loaded.
+The runtime could have installed an exporter on import. `import aid_runtime` or importing
+`@aid-framework/runtime` would then set a global tracer provider, and every application embedding
+AID would export wherever AID decided. It cannot be undone: `set_tracer_provider` is one-way, so a
+host that wanted its own provider would have to use a process AID never loaded.
 
-So the first opt-in is the call. The second is the generator's: it emits the call *shape* and leaves
-the call to you, because the file that would make it belongs to you. Both are refusals to decide
-something on your behalf, and both cost exactly one line.
+So the first opt-in is the call. On `py-fastapi` the second is the generator's: it emits the call
+*shape* and leaves the call to you, because the file that would make it belongs to you. On
+`ts-vercel` the generated route is that file, so the route makes the startup and flush calls at
+its own entry; the runtime still installs nothing on import, and the generated module keeps
+`startObservability`/`shutdownObservability` exported for a host that wants to own lifecycle.
+Both are refusals to decide telemetry on your behalf, and neither costs more than one call.
 
-What is *not* deferred is the failure mode. `configure_export` never raises. An unset endpoint, a
-missing SDK, an endpoint the SDK rejects -- each comes back as an `ExportStatus` with a frozen reason
-and a `detail` that names the fix, and the application serves anyway. Telemetry that cannot start
-must not stop a service from serving, and a startup crash over a metrics backend is the classic way
-that goes wrong.
+What is *not* deferred is the failure mode. `configure_export`/`configureExport` never raises. An
+unset endpoint, unset headers, a missing exporter, an endpoint the client rejects -- each comes
+back as an `ExportStatus` with a frozen reason and a `detail` that names the fix, and the
+application serves anyway. Telemetry that cannot start must not stop a service from serving, and a
+startup crash over a metrics backend is the classic way that goes wrong.
 
 ## What this is not
-
-There is no exporter for `ts-vercel`. Writing one means picking a Node OpenTelemetry SDK major and a
-shutdown hook that fits a serverless lifetime, and neither is a choice to guess at in a generator;
-the refusal is the honest answer until then.
 
 There is no generated OpenTelemetry Collector. The spec names the environment variable that holds
 the address, and running the collector that answers it is yours -- for the same reason
 `alert_channel_ids` defaults to empty rather than to an invented account id.
+
+AID does not bundle a vendor SDK. The Python runtime uses the OpenTelemetry SDK when its `[otlp]`
+extra is installed; the TypeScript runtime sends OTLP/HTTP JSON itself over `fetch`, so no vendor
+client dependency is added to a generated app.
 
 This walkthrough's original release added no new cost or latency *metric*; it moved the spans that
 already existed. Metrics shipped later as a separate declared stream (`agent.cost`, `agent.tokens`,

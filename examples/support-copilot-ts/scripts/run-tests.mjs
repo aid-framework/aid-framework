@@ -11,7 +11,7 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const expected = 18;
+const expected = 19;
 const root = fileURLToPath(new URL('..', import.meta.url));
 const entries = ['app.test.js', 'evals.test.js'].map((name) =>
   fileURLToPath(new URL(`../dist/tests/${name}`, import.meta.url)),

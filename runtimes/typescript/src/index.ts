@@ -147,7 +147,20 @@ export {
 } from './evals/runner.js';
 export type { AliasEntry, CallHook, ModelGatewayOptions } from './gateway.js';
 export { estimateUsage, ModelGateway } from './gateway.js';
-export { localTraceEnabled, TRACE_DIR_ENV } from './local-trace.js';
+export {
+  currentTraceIds,
+  flushLocalTrace,
+  localTraceEnabled,
+  localTraceStatus,
+  TRACE_DIR_ENV,
+} from './local-trace.js';
+export {
+  AGENT_LABEL,
+  EVAL_LABEL,
+  METRIC_NAMES,
+  recordAgentRun,
+  recordEvalCase,
+} from './metrics.js';
 export type { NamedStep, Step, StepResult } from './pipeline.js';
 export { Pipeline, PipelineContext, STEPS_KEY, StopPipeline } from './pipeline.js';
 export type { PolicyNode } from './policy.js';
@@ -188,6 +201,8 @@ export {
   VERTEX_TOKEN_ENV,
   VertexProvider,
 } from './providers/vertex.js';
+export type { Redaction } from './redaction.js';
+export { bindRedactions, REDACTED_FORMAT, redactValues } from './redaction.js';
 export type { Chunker, MarkerGroups } from './retrieval/chunking.js';
 export {
   CodeChunker,
@@ -307,18 +322,73 @@ export {
   StructuredAgent,
   structuredOutput,
 } from './structured.js';
+export type {
+  ConfigureExportOptions,
+  ConfigureMetricsOptions,
+  ExportReason,
+  ExportStatus,
+  ShutdownStatus,
+  Signal,
+} from './telemetry.js';
+export {
+  configureExport,
+  configureMetrics,
+  DEFAULT_ENDPOINT_ENV,
+  EXPORT_KINDS,
+  exportStatusToJson,
+  flushObservability,
+  parseHeaders,
+  SIGNAL_PATHS,
+  shutdownObservability,
+  shutdownStatusToJson,
+  signalEndpoint,
+} from './telemetry.js';
 export type { ToolHandler, ToolParameters } from './tools.js';
 export { Tool, ToolExecutor, validateArguments } from './tools.js';
-export type { LlmSpanHandle, LlmSpanOptions } from './tracing.js';
+export type {
+  LlmSpanHandle,
+  LlmSpanOptions,
+  RuntimeSpanHandle,
+  RuntimeSpanOptions,
+} from './tracing.js';
 export {
   ATTRIBUTES,
+  agentSpan,
   aidAttributes,
+  CONTENT_ENV,
+  contentCaptureEnabled,
+  currentSpan,
   GEN_AI_OPERATION_CHAT,
+  GEN_AI_OPERATION_EXECUTE_TOOL,
+  GEN_AI_OPERATION_INVOKE_AGENT,
+  GEN_AI_OPERATION_INVOKE_PIPELINE,
+  GEN_AI_OPERATION_RETRIEVE,
   getTracer,
   llmSpan,
+  MAX_CONTENT_CHARS,
+  outgoingTraceHeaders,
+  parseTraceparent,
+  pipelineSpan,
+  recordAidAttribute,
+  recordContent,
   recordCost,
   recordException,
+  recordGuardrail,
+  recordHitl,
   recordUsage,
+  retrievalSpan,
+  serverSpan,
+  spanAttributes,
+  spanName,
+  startRuntimeSpan,
+  statusCodeName,
+  toolSpan,
+  withActiveSpanContext,
+  withLlmSpan,
+  withRuntimeSpan,
+  withServerSpan,
+  withSpan,
+  withSpanAsyncIterable,
 } from './tracing.js';
 export type { Capability, FinishReason, Role } from './types.js';
 export {

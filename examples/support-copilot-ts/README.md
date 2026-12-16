@@ -26,11 +26,13 @@ The committed tree **is** that generator's golden fixture, so `pnpm test` fails 
 | `scripts/run-tests.mjs` | hand-written; runs the suite and pins the number of passing tests |
 | `app/docs/**`, `app/evals/*.json` | hand-written; the retriever's corpus and the two eval datasets |
 
-`app/api/tickets/answer/route.ts` is three lines of wiring: Next serves that file, and it delegates to
-`app/generated/routes/answer_ticket.ts`, which is where the real handler lives. The generator cannot write the
-shim itself — a plan may only write into `app/generated/**` and `app/business/**` — so the framework's mount point
-is yours and the handler is generated. [`packages/generators/ts-vercel/README.md`](../../packages/generators/ts-vercel/README.md)
-explains that split, and why Next is a deployment target rather than a dependency here.
+`app/api/tickets/answer/route.ts` is the thin mount shim: Next serves that file, and it delegates to
+`app/generated/routes/answer_ticket.ts`, which is where the real handler lives. It forwards `request.headers`
+(for W3C trace context) and answers with the generated response's status, headers and body or stream. The
+generator cannot write the shim itself — a plan may only write into `app/generated/**` and `app/business/**` — so
+the framework's mount point is yours and the handler is generated.
+[`packages/generators/ts-vercel/README.md`](../../packages/generators/ts-vercel/README.md) explains that split,
+and why Next is a deployment target rather than a dependency here.
 
 ## Regenerate
 
@@ -88,13 +90,17 @@ In production the same handler is mounted by Next: `app/api/tickets/answer/route
 pnpm --filter support-copilot-ts-example test
 ```
 
-Seven `node:test` cases: the gateway pins its alias and its offline fallback, the business tool resolves a known
-account and falls back to an unknown one, the pipeline answers a ticket end to end, a failing tool surfaces as a
-502 naming the tool, a body that does not match the request schema is rejected, and the Next route shim serves the
-same handler the generator emitted. The suite sits outside the root `vitest` config, which collects
-`packages/**/test/**/*.ts` and never reaches `examples/`, so it is collected by nothing there: CI's single `e2e`
-job is its only caller, as `pnpm --filter support-copilot-ts-example test`. `scripts/run-tests.mjs` asserts that
-exactly seven tests pass, so the step cannot go green by running none of them, and `tsconfig.tests.json` includes
+Nineteen `node:test` cases across the handler and eval suites: the gateway pins its alias and its offline
+fallback, the business tool resolves a known account and falls back to an unknown one, the pipeline answers a
+ticket end to end, a failing tool surfaces as a 502 naming the tool, a body that does not match the request
+schema is rejected, the Next route shim serves the same handler the generator emitted, the input and output
+guardrails refuse their tickets, a generated route records a SERVER span with W3C parentage and flushes its
+local trace, the full tool/retrieve/rerank/generate/guard/branch/parallel/agent/emit run exercises every
+emitted step, and the eval suite checks the recorded baselines and the sampled/resampled retrieval ranking.
+The suite sits outside the root `vitest` config, which collects `packages/**/test/**/*.ts` and never reaches
+`examples/`, so it is collected by nothing there: CI's single `e2e` job is its only caller, as
+`pnpm --filter support-copilot-ts-example test`. `scripts/run-tests.mjs` asserts that exactly nineteen tests
+pass, so the step cannot go green by running none of them, and `tsconfig.tests.json` includes
 `examples/*/tests/**/*.ts` so `pnpm typecheck` covers these files too.
 
 ## End to end

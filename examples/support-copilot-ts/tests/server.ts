@@ -31,9 +31,49 @@ const LEAKY_ANSWER = JSON.stringify({
   summary: 'Reply to ada@example.com about the duplicate charge.',
 });
 
+interface RouteResult {
+  readonly status: number;
+  readonly body: unknown;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly stream?: ReadableStream<Uint8Array>;
+}
+
 function reply(response: ServerResponse, status: number, body: unknown): void {
   response.writeHead(status, { 'content-type': 'application/json' });
   response.end(JSON.stringify(body));
+}
+
+/** Forward the incoming headers as the Fetch-shaped getter a generated route reads. */
+function headersOf(request: IncomingMessage): { get: (name: string) => string | null } {
+  return {
+    get: (name: string) => {
+      const value = request.headers[name.toLowerCase()];
+      return Array.isArray(value) ? value.join(', ') : (value ?? null);
+    },
+  };
+}
+
+async function send(response: ServerResponse, result: RouteResult): Promise<void> {
+  if (result.stream !== undefined) {
+    response.writeHead(result.status, { ...(result.headers ?? {}) });
+    const reader = result.stream.getReader();
+    try {
+      while (true) {
+        const next = await reader.read();
+        if (next.done) break;
+        response.write(Buffer.from(next.value));
+      }
+      response.end();
+    } finally {
+      reader.releaseLock();
+    }
+    return;
+  }
+  response.writeHead(result.status, {
+    'content-type': 'application/json',
+    ...(result.headers ?? {}),
+  });
+  response.end(JSON.stringify(result.body));
 }
 
 async function bodyOf(request: IncomingMessage): Promise<string> {
@@ -50,14 +90,20 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
   }
   if (request.method === ROUTE.method && path === ROUTE.path) {
     const body = await bodyOf(request);
-    const result = await handleAnswerTicket({ json: async () => JSON.parse(body) as unknown });
-    reply(response, result.status, result.body);
+    const result = await handleAnswerTicket({
+      json: async () => JSON.parse(body) as unknown,
+      headers: headersOf(request),
+    });
+    await send(response, result);
     return;
   }
   if (request.method === TRIAGE_ROUTE.method && path === TRIAGE_ROUTE.path) {
     const body = await bodyOf(request);
-    const result = await handleTriage({ json: async () => JSON.parse(body) as unknown });
-    reply(response, result.status, result.body);
+    const result = await handleTriage({
+      json: async () => JSON.parse(body) as unknown,
+      headers: headersOf(request),
+    });
+    await send(response, result);
     return;
   }
   reply(response, 404, { error: `no route for ${request.method ?? 'GET'} ${path ?? '/'}` });

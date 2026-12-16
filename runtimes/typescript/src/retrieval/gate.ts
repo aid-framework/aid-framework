@@ -40,6 +40,7 @@ import {
   type Threshold,
 } from '../evals/gate.js';
 import type { Metric } from '../evals/metrics.js';
+import { recordEvalCase } from '../metrics.js';
 import type { RetrievalCase, RetrievalMetric } from './metrics.js';
 import type { Retriever } from './retriever.js';
 
@@ -72,7 +73,12 @@ export class RetrievalGate {
   async sample(
     cases: readonly RetrievalCase[],
     retriever: Retriever,
-    init: { readonly runs: number; readonly dataset: string; readonly datasetVersion: string },
+    init: {
+      readonly runs: number;
+      readonly dataset: string;
+      readonly datasetVersion: string;
+      readonly evalId?: string;
+    },
   ): Promise<EvalRun> {
     if (cases.length === 0) {
       throw new EvalError('a retrieval run needs at least one case');
@@ -84,6 +90,7 @@ export class RetrievalGate {
       throw new EvalError('a retrieval run needs at least one metric');
     }
 
+    const label = init.evalId ?? init.dataset;
     const samples = new Map<string, number[]>(
       this._metrics.map((metric) => [metric.name, [] as number[]]),
     );
@@ -92,11 +99,14 @@ export class RetrievalGate {
       for (const entry of cases) {
         // k comes from the case, because a case is what says how many passages count
         // as an answer; a retriever's own topK is a default.
+        const started = performance.now();
         const retrieved = await retriever.retrieve(entry.query, { topK: entry.k });
+        const latencyMs = performance.now() - started;
         for (const metric of this._metrics) {
           const result = await metric.score(entry, retrieved);
           totals.set(metric.name, (totals.get(metric.name) ?? 0.0) + result.score);
         }
+        recordEvalCase({ evalId: label, costUsd: 0, latencyMs });
       }
       for (const [name, total] of totals) {
         samples.get(name)?.push(total / cases.length);

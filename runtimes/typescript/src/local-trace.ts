@@ -12,17 +12,30 @@
  * application's telemetry. Instead it mirrors the span surface the runtime uses and
  * writes one JSON line per span.
  *
- * Writing must never fail a request, so every failure to record is swallowed.
+ * Span ids come from the OpenTelemetry span when a provider installed one, and are
+ * generated once at the root otherwise, so the JSONL sink and an OTLP exporter always
+ * agree on one trace. Writes go through a bounded asynchronous queue: recording a span
+ * never blocks a request on disk, and `flushLocalTrace` is what the serverless request
+ * lifecycle awaits before returning.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Attributes, Span, SpanStatus, TimeInput } from '@opentelemetry/api';
+import {
+  type Attributes,
+  isSpanContextValid,
+  type Span,
+  type SpanStatus,
+  type TimeInput,
+} from '@opentelemetry/api';
 
 /** The environment variable that turns the sink on. */
 export const TRACE_DIR_ENV = 'AID_TRACE_DIR';
+
+/** Most records held in memory when a destination cannot keep up. */
+export const TRACE_QUEUE_LIMIT = 4096;
 
 interface OpenSpan {
   readonly spanId: string;
@@ -49,9 +62,19 @@ interface LocalTraceRecord {
   readonly status: { readonly code: string; readonly message: string | null } | null;
 }
 
+interface QueuedRecord {
+  readonly dir: string;
+  readonly record: LocalTraceRecord;
+}
+
 const open = new AsyncLocalStorage<readonly OpenSpan[]>();
 
-let sink: { readonly dir: string; readonly path: string } | undefined;
+const sinks = new Map<string, { readonly path: string; readonly ready: Promise<void> }>();
+
+const queued: QueuedRecord[] = [];
+let scheduled = false;
+let activeFlush: Promise<void> | undefined;
+let dropped = 0;
 
 /** Whether `AID_TRACE_DIR` names a directory to write to. */
 export function localTraceEnabled(): boolean {
@@ -78,46 +101,125 @@ function jsonable(value: unknown): unknown {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
   if (typeof value === 'number') return Number.isFinite(value) ? value : String(value);
   if (Array.isArray(value)) return value.map(jsonable);
+  if (typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, jsonable(item)]),
+    );
+  }
   return String(value);
 }
 
-/**
- * The file for this process, created on first use.
- *
- * Cached per configured directory so one process writes one file, while a test that
- * points `AID_TRACE_DIR` elsewhere still gets a fresh file.
- */
-function sinkPath(): string | undefined {
-  const dir = configuredDir();
-  if (dir === '') return undefined;
-  if (sink?.dir === dir) return sink.path;
-  try {
-    mkdirSync(dir, { recursive: true });
-  } catch {
-    // The write below fails too, and `write` swallows it: a lost trace is not a
-    // failed request.
-  }
+function sinkFor(dir: string): { readonly path: string; readonly ready: Promise<void> } {
+  const cached = sinks.get(dir);
+  if (cached !== undefined) return cached;
   const stamp = new Date().toISOString().replace(/[-:.]/g, '');
   const path = join(dir, `trace-${stamp}-${process.pid}.jsonl`);
-  sink = { dir, path };
-  return path;
+  const ready = mkdir(dir, { recursive: true }).then(
+    () => undefined,
+    () => undefined,
+  );
+  const sink = { path, ready };
+  sinks.set(dir, sink);
+  return sink;
 }
 
-function write(record: LocalTraceRecord): void {
-  const path = sinkPath();
-  if (path === undefined) return;
-  try {
-    appendFileSync(path, `${JSON.stringify(record)}\n`, 'utf8');
-  } catch {
-    // Deliberate: see the module comment.
+function enqueue(dir: string, record: LocalTraceRecord): void {
+  if (queued.length >= TRACE_QUEUE_LIMIT) {
+    queued.shift();
+    dropped += 1;
   }
+  queued.push({ dir, record });
+  if (!scheduled) {
+    scheduled = true;
+    setImmediate(() => {
+      scheduled = false;
+      void drain();
+    });
+  }
+}
+
+function drain(): Promise<void> {
+  if (activeFlush !== undefined) return activeFlush;
+  activeFlush = (async () => {
+    try {
+      while (queued.length > 0) {
+        const batch = queued.splice(0);
+        const byDir = new Map<string, LocalTraceRecord[]>();
+        for (const item of batch) {
+          const existing = byDir.get(item.dir);
+          if (existing === undefined) byDir.set(item.dir, [item.record]);
+          else existing.push(item.record);
+        }
+        for (const [dir, records] of byDir) {
+          const sink = sinkFor(dir);
+          await sink.ready;
+          try {
+            await appendFile(
+              sink.path,
+              `${records.map((record) => JSON.stringify(record)).join('\n')}\n`,
+              'utf8',
+            );
+          } catch {
+            // Deliberate: a lost trace is never a failed request.
+          }
+        }
+      }
+    } finally {
+      activeFlush = undefined;
+      if (queued.length > 0) void drain();
+    }
+  })();
+  return activeFlush;
+}
+
+/**
+ * Wait for every queued local trace record to reach its file.
+ *
+ * Exposed for the generated serverless lifecycle and for tests. A long-running process
+ * does not need to call it: each span schedules a drain of its own.
+ */
+export async function flushLocalTrace(): Promise<void> {
+  while (queued.length > 0 || activeFlush !== undefined) {
+    await drain();
+  }
+}
+
+/** Diagnostics for the local sink, never containing payload text. */
+export function localTraceStatus(): {
+  readonly enabled: boolean;
+  readonly queued: number;
+  readonly dropped: number;
+} {
+  return { enabled: localTraceEnabled(), queued: queued.length, dropped };
+}
+
+function write(dir: string, record: LocalTraceRecord): void {
+  if (dir === '') return;
+  enqueue(dir, record);
+}
+
+/** The innermost open local span's ids, when no OTel provider supplies them. */
+export function currentTraceIds(): OpenSpan | undefined {
+  return open.getStore()?.at(-1);
+}
+
+function normalizeTraceId(value: string | undefined): string {
+  return (value ?? '').padStart(32, '0').slice(-32);
+}
+
+function normalizeSpanId(value: string | undefined): string {
+  return (value ?? '').padStart(16, '0').slice(-16);
+}
+
+function validId(value: string, length: number): boolean {
+  return value.length === length && /^[0-9a-f]+$/.test(value) && /[^0]/.test(value);
 }
 
 /** The name an OTel `SpanStatus` code carries in the JSONL record. */
 const STATUS_NAMES: Record<number, string> = { 0: 'UNSET', 1: 'OK', 2: 'ERROR' };
 
 /**
- * A span that mirrors what the runtime does to it, then writes one JSON line.
+ * A span that mirrors what the runtime does to it, then enqueues one JSON line.
  *
  * Everything not mirrored delegates to the wrapped span, so code that reaches for a
  * method this class does not know about keeps working and keeps its normal meaning.
@@ -137,7 +239,14 @@ class LocalSpan {
   readonly #previous: readonly OpenSpan[];
   #ended = false;
 
-  constructor(span: Span, name: string, kind: string, attributes: Attributes) {
+  constructor(
+    span: Span,
+    name: string,
+    kind: string,
+    attributes: Attributes,
+    parentTraceId?: string,
+    parentSpanId?: string,
+  ) {
     this.#span = span;
     this.#name = name;
     this.#kind = kind;
@@ -146,10 +255,29 @@ class LocalSpan {
     );
 
     const stack = open.getStore() ?? [];
-    const parent = stack.at(-1);
-    this.#traceId = parent?.traceId ?? randomBytes(16).toString('hex');
-    this.#spanId = randomBytes(8).toString('hex');
-    this.#parentSpanId = parent?.spanId ?? null;
+    const localParent = stack.at(-1);
+    const context = span.spanContext();
+    const hasOtelContext = isSpanContextValid(context);
+    const otelTraceId = normalizeTraceId(context.traceId);
+    const otelSpanId = normalizeSpanId(context.spanId);
+    if (hasOtelContext && validId(otelTraceId, 32) && validId(otelSpanId, 16)) {
+      this.#traceId = otelTraceId;
+      this.#spanId = otelSpanId;
+      this.#parentSpanId =
+        parentSpanId !== undefined ? normalizeSpanId(parentSpanId) : (localParent?.spanId ?? null);
+    } else if (parentTraceId !== undefined && parentSpanId !== undefined) {
+      this.#traceId = normalizeTraceId(parentTraceId);
+      this.#spanId = randomBytes(8).toString('hex');
+      this.#parentSpanId = normalizeSpanId(parentSpanId);
+    } else if (localParent !== undefined) {
+      this.#traceId = localParent.traceId;
+      this.#spanId = randomBytes(8).toString('hex');
+      this.#parentSpanId = localParent.spanId;
+    } else {
+      this.#traceId = randomBytes(16).toString('hex');
+      this.#spanId = randomBytes(8).toString('hex');
+      this.#parentSpanId = null;
+    }
     this.#previous = stack;
     open.enterWith([...stack, { spanId: this.#spanId, traceId: this.#traceId }]);
   }
@@ -234,7 +362,7 @@ class LocalSpan {
     const current = open.getStore() ?? [];
     if (current.at(-1)?.spanId === this.#spanId) open.enterWith(this.#previous);
     this.#span.end(endTime);
-    write({
+    write(configuredDir(), {
       trace_id: this.#traceId,
       span_id: this.#spanId,
       parent_span_id: this.#parentSpanId,
@@ -253,8 +381,21 @@ class LocalSpan {
 /** Return `span` itself unless a local trace is requested, else a recording proxy. */
 export function wrapSpan(
   span: Span,
-  options: { readonly name: string; readonly kind: string; readonly attributes?: Attributes },
+  options: {
+    readonly name: string;
+    readonly kind: string;
+    readonly attributes?: Attributes;
+    readonly parentTraceId?: string;
+    readonly parentSpanId?: string;
+  },
 ): Span {
   if (!localTraceEnabled()) return span;
-  return new LocalSpan(span, options.name, options.kind, options.attributes ?? {}) as Span;
+  return new LocalSpan(
+    span,
+    options.name,
+    options.kind,
+    options.attributes ?? {},
+    options.parentTraceId,
+    options.parentSpanId,
+  ) as Span;
 }

@@ -194,6 +194,33 @@ export function propertyKey(value: string): string {
   return fieldName(value) ? value : stringLiteral(value);
 }
 
+/**
+ * An object-literal property name, quoted only when its syntax requires it.
+ *
+ * Reserved words are legal property names (`{ export: 'otlp' }`) and the formatter
+ * unquotes them, so this differs from `propertyKey` only for the formatter's sake.
+ */
+export function objectKey(value: string): string {
+  if (value.length === 0) return stringLiteral(value);
+  const first = value.charAt(0);
+  const firstOk =
+    (first >= 'a' && first <= 'z') ||
+    (first >= 'A' && first <= 'Z') ||
+    first === '_' ||
+    first === '$';
+  if (!firstOk) return stringLiteral(value);
+  for (const character of value) {
+    const ok =
+      (character >= 'a' && character <= 'z') ||
+      (character >= 'A' && character <= 'Z') ||
+      (character >= '0' && character <= '9') ||
+      character === '_' ||
+      character === '$';
+    if (!ok) return stringLiteral(value);
+  }
+  return value;
+}
+
 /** A member access that is a bare `.name` whenever the key allows it. */
 export function memberAccess(value: string): string {
   return fieldName(value) ? `.${value}` : `[${stringLiteral(value)}]`;
@@ -361,12 +388,17 @@ export function providerAdapter(provider: string): ProviderAdapter | undefined {
 
 /** Capabilities this target wires to a runtime surface. Kept beside the emitters. */
 export const TARGET_WIRED_CAPABILITIES = [
+  'agents',
+  'cursor-memory',
+  'embeddings',
+  'guardrails',
   'http-trigger',
   'json-schema',
-  'tool-calling',
+  'metrics',
   'otel',
-  'embeddings',
   'rerank',
+  'streaming',
+  'tool-calling',
 ] as const;
 
 /** Every alias a pipeline step or prompt can name. */

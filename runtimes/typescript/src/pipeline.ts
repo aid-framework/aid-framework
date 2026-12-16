@@ -11,9 +11,19 @@
  * between the user and their own trace.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { PipelineError } from './errors.js';
 import { repr } from './internal/json.js';
-import { getTracer, recordException } from './tracing.js';
+import {
+  ATTRIBUTES,
+  getTracer,
+  pipelineSpan,
+  recordException,
+  startRuntimeSpan,
+  withRuntimeSpan,
+} from './tracing.js';
+
+const pipelineDepth = new AsyncLocalStorage<number>();
 
 /** Context key under which {@link Pipeline.run} records the steps that ran, in order. */
 export const STEPS_KEY = 'steps';
@@ -111,10 +121,15 @@ export class Pipeline {
   private readonly _steps: readonly NamedStep[];
   private readonly _tracerName: string;
   private readonly _recordSteps: boolean;
+  private readonly _name: string | undefined;
 
   constructor(
     steps: readonly NamedStep[],
-    options: { readonly tracerName?: string; readonly recordSteps?: boolean } = {},
+    options: {
+      readonly tracerName?: string;
+      readonly recordSteps?: boolean;
+      readonly name?: string;
+    } = {},
   ) {
     if (steps.length === 0) throw new PipelineError('a pipeline needs at least one step');
     const seen = new Set<string>();
@@ -125,6 +140,11 @@ export class Pipeline {
     this._steps = steps;
     this._tracerName = options.tracerName ?? 'aid_runtime';
     this._recordSteps = options.recordSteps ?? true;
+    this._name = options.name;
+  }
+
+  get name(): string | undefined {
+    return this._name;
   }
 
   get stepNames(): string[] {
@@ -147,6 +167,7 @@ export class Pipeline {
     return new Pipeline([...this._steps, [name, step] as const], {
       tracerName: this._tracerName,
       recordSteps: this._recordSteps,
+      ...(this._name === undefined ? {} : { name: this._name }),
     });
   }
 
@@ -158,42 +179,64 @@ export class Pipeline {
    * pipeline coordinate and the real cause.
    */
   async run(initial?: PipelineContext | Record<string, unknown> | null): Promise<PipelineContext> {
-    let context = asContext(initial);
+    const context = asContext(initial);
     const ran: string[] = [];
+    const nested = (pipelineDepth.getStore() ?? 0) > 0;
+    if (nested) return this.#runSteps(context, ran, undefined);
+    const handle = pipelineSpan(this._name ?? 'pipeline', { tracerName: this._tracerName });
+    return withRuntimeSpan(handle, async (root) => {
+      const result = await this.#runSteps(context, ran, root);
+      return result;
+    });
+  }
+
+  async #runSteps(
+    initial: PipelineContext,
+    ran: string[],
+    root: import('@opentelemetry/api').Span | undefined,
+  ): Promise<PipelineContext> {
+    let context = initial;
     const tracer = getTracer(this._tracerName);
-
-    for (const [name, step] of this._steps) {
-      const outcome = await tracer.startActiveSpan(
-        `pipeline.${name}`,
-        { attributes: { 'aid.pipeline.step': name } },
-        async (
-          span,
-        ): Promise<
-          | { readonly stopped: true }
-          | { readonly stopped: false; readonly context: PipelineContext }
-        > => {
-          try {
-            return { stopped: false, context: asContext(await step(context)) };
-          } catch (error) {
-            if (error instanceof StopPipeline) {
-              if (error.reason.length > 0) {
-                span.setAttribute('aid.pipeline.stop_reason', error.reason);
+    const depth = pipelineDepth.getStore() ?? 0;
+    return pipelineDepth.run(depth + 1, async () => {
+      for (const [name, step] of this._steps) {
+        const handle = startRuntimeSpan(`pipeline.${name}`, {
+          tracer,
+          attributes: { [ATTRIBUTES.pipelineStep]: name },
+          recordExceptions: false,
+        });
+        const outcome = await withRuntimeSpan(
+          handle,
+          async (
+            span,
+          ): Promise<
+            | { readonly stopped: true }
+            | { readonly stopped: false; readonly context: PipelineContext }
+          > => {
+            try {
+              return { stopped: false, context: asContext(await step(context)) };
+            } catch (error) {
+              if (error instanceof StopPipeline) {
+                if (error.reason.length > 0) {
+                  span.setAttribute(ATTRIBUTES.pipelineStopReason, error.reason);
+                }
+                root?.setAttribute(ATTRIBUTES.pipelineStatus, 'stopped');
+                return { stopped: true };
               }
-              return { stopped: true };
+              recordException(span, error);
+              throw new PipelineError(`step ${repr(name)} failed: ${messageOf(error)}`, {
+                cause: error,
+              });
             }
-            recordException(span, error);
-            throw new PipelineError(`step ${repr(name)} failed: ${messageOf(error)}`, {
-              cause: error,
-            });
-          }
-        },
-      );
-      ran.push(name);
-      if (outcome.stopped) return this.finish(context, ran);
-      context = outcome.context;
-    }
-
-    return this.finish(context, ran);
+          },
+        );
+        ran.push(name);
+        if (outcome.stopped) return this.finish(context, ran);
+        context = outcome.context;
+      }
+      root?.setAttribute(ATTRIBUTES.pipelineStatus, 'completed');
+      return this.finish(context, ran);
+    });
   }
 
   private finish(context: PipelineContext, ran: readonly string[]): PipelineContext {

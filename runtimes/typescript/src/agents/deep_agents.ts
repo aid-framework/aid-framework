@@ -28,6 +28,7 @@ import type { Budget } from '../cost.js';
 import { DeepAgentsEngineError, DeepAgentsMaxStepsError } from '../errors.js';
 import type { ModelGateway } from '../gateway.js';
 import type { Principal } from '../policy.js';
+import { currentSpan, recordHitl } from '../tracing.js';
 import { Message, ToolCall, type ToolDefinition } from '../types.js';
 import { checkEngine } from './engine.js';
 import { GatewayChatModel, harnessTool, toLangchainMessages } from './gateway_chat_model.js';
@@ -48,6 +49,23 @@ const MIN_RECURSION = 8;
 
 /** How far a wrapped error is chased before it is reported as-is. */
 const MAX_CAUSE_DEPTH = 8;
+
+let langSmithWarningEmitted = false;
+
+function warnIfLangsmithTracingEnabled(): void {
+  if (langSmithWarningEmitted) return;
+  const enabled = ['LANGSMITH_TRACING', 'LANGCHAIN_TRACING_V2'].some((name) =>
+    ['1', 'true', 'yes', 'on'].includes((process.env[name] ?? '').trim().toLowerCase()),
+  );
+  if (!enabled) return;
+  langSmithWarningEmitted = true;
+  process.emitWarning(
+    'LANGSMITH_TRACING or LANGCHAIN_TRACING_V2 is enabled while running a Deep Agents ' +
+      "backend: the harness will emit LangSmith spans in addition to AID's OpenTelemetry " +
+      'spans, duplicating each run. Unset it and export the AID spans over OTLP instead.',
+    { code: 'AID_DEEPAGENTS_TRACING' },
+  );
+}
 
 /** One agent's adapter and the id it was built for. */
 interface ModelRecord {
@@ -86,6 +104,8 @@ interface RunnableConfigLike {
  */
 export interface DeepAgentsHost {
   readonly gateway: ModelGateway;
+  /** `observability.redact`: fields withheld from recorded model text. */
+  readonly redact: readonly string[];
   /** One declared agent's definition, for resolving a delegate id. */
   agent(agentId: string): Frame['agent'];
   systemPrompt(agent: Frame['agent']): string;
@@ -99,9 +119,10 @@ export interface DeepAgentsHost {
   needsApproval(agent: Frame['agent'], calls: readonly ToolCall[], principal: Principal): boolean;
   authorize(agent: Frame['agent'], call: ToolCall, principal: Principal): void;
   observe(
-    agent: Frame['agent'],
+    frame: Frame,
     calls: readonly ToolCall[],
     principal: Principal,
+    owner?: Frame['agent'],
   ): Promise<Message[]>;
   checkpoint(frame: Frame, calls: readonly ToolCall[], memoryKey: string): AgentCheckpoint;
   /** The `input` stage, run once per frame. */
@@ -137,6 +158,7 @@ export class DeepAgentsEngine {
     principal: Principal,
     memoryKey: string,
   ): Promise<Outcome> {
+    warnIfLangsmithTracingEnabled();
     const agent = frame.agent;
     checkEngine(agent);
     if (!frame.inputChecked) {
@@ -207,7 +229,7 @@ export class DeepAgentsEngine {
     const subagents = this.#subagents(frame, { budget, principal, memoryKey, models });
     const built = createDeepAgent({
       model: this.#model(agent, frame, { budget, models }),
-      tools: this.#tools(agent, principal),
+      tools: this.#tools(agent, frame, principal),
       systemPrompt: this.#host.systemPrompt(agent),
       middleware: [guardrailMiddleware({ host: this.#host, frame, principal, memoryKey })],
       ...(subagents.length === 0 ? {} : { subagents }),
@@ -252,6 +274,7 @@ export class DeepAgentsEngine {
       ...(options.budget === undefined ? {} : { budget: options.budget }),
       allowedTools: allowed,
       maxCalls: Math.max(agent.maxSteps - frame.step, 0),
+      redact: this.#host.redact,
     });
     options.models.push({ agentId: agent.id, model });
     return model;
@@ -288,7 +311,7 @@ export class DeepAgentsEngine {
         description: target.name || target.id,
         systemPrompt: this.#host.systemPrompt(target),
         model: this.#model(target, frame, options),
-        tools: this.#tools(target, options.principal),
+        tools: this.#tools(target, frame, options.principal),
         middleware: [
           guardrailMiddleware({
             host: this.#host,
@@ -308,7 +331,11 @@ export class DeepAgentsEngine {
    * Authorization and the tool-call guardrail run in the middleware of whichever agent is
    * calling -- the caller's for the caller's tools, the delegate's own for the delegate's.
    */
-  #tools(agent: Frame['agent'], principal: Principal): ReturnType<typeof harnessTool>[] {
+  #tools(
+    agent: Frame['agent'],
+    frame: Frame,
+    principal: Principal,
+  ): ReturnType<typeof harnessTool>[] {
     const definitions = new Map(this.#host.toolDefinitions(agent).map((d) => [d.name, d]));
     const tools: ReturnType<typeof harnessTool>[] = [];
     for (const toolId of agent.tools) {
@@ -321,7 +348,7 @@ export class DeepAgentsEngine {
           parameters: definition?.parameters ?? {},
           call: async (args) => {
             const call = new ToolCall({ id: `${agent.id}:${name}`, name, arguments: args });
-            const observations = await this.#host.observe(agent, [call], principal);
+            const observations = await this.#host.observe(frame, [call], principal, agent);
             return observations[0]?.content ?? '';
           },
         }),
@@ -401,6 +428,10 @@ export class DeepAgentsEngine {
       );
     }
     const checkpoint = this.#host.checkpoint(frame, calls, memoryKey);
+    const span = currentSpan();
+    if (span !== undefined) {
+      recordHitl(span, { phase: 'pause', channel: checkpoint.channel, step: frame.step });
+    }
     return {
       status: 'paused',
       agentId: frame.agent.id,
@@ -476,6 +507,7 @@ function delegateFrame(caller: Frame, target: Frame['agent']): Frame {
     resumedChannel: '',
     inputChecked: true,
     guardrails: caller.guardrails,
+    redactions: [],
   };
 }
 

@@ -19,7 +19,7 @@ A declared capability is a promise: there is an emitter for it, the target's run
 | `guardrails` | yes | yes |
 | `http-trigger` | yes | yes |
 | `json-schema` | yes | yes |
-| `metrics` | yes | no |
+| `metrics` | yes | yes |
 | `otel` | yes | yes |
 | `rerank` | yes | yes |
 | `streaming` | yes | yes |
@@ -47,7 +47,7 @@ A declared capability is a promise: there is an emitter for it, the target's run
 | Package | `@aid-framework/generator-ts-vercel` |
 | Manifest format | `1` |
 | IR range | `^0.7.0` |
-| Capabilities | `http-trigger`, `streaming`, `json-schema`, `tool-calling`, `otel`, `embeddings`, `rerank`, `guardrails`, `agents`, `cursor-memory` |
+| Capabilities | `http-trigger`, `streaming`, `json-schema`, `tool-calling`, `otel`, `embeddings`, `rerank`, `guardrails`, `agents`, `cursor-memory`, `metrics` |
 | Emits against | `structuredOutput`: `zod`; `tracing`: `otel-genai` |
 | Output root | `app` |
 | Generated directory | `app/generated` |

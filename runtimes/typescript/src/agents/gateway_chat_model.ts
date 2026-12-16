@@ -45,6 +45,7 @@ import { z } from 'zod';
 import type { Budget } from '../cost.js';
 import { DeepAgentsEngineError, DeepAgentsMaxStepsError } from '../errors.js';
 import type { ModelGateway } from '../gateway.js';
+import { bindRedactions, type Redaction } from '../redaction.js';
 import type { GenerationResult } from '../types.js';
 import { CompletionRequest, Message, ToolCall, ToolDefinition } from '../types.js';
 
@@ -77,6 +78,14 @@ export class GatewayChatModel extends BaseChatModel {
    * *completes* the run with a synthetic answer instead of failing.
    */
   readonly maxCalls: number | undefined;
+  /**
+   * `observability.redact`: the fields the recorded copy of each generation must not
+   * carry. The harness hands this adapter a conversation, not a render, so values are
+   * bound from the tool calls in that conversation.
+   */
+  readonly redact: readonly string[];
+  /** The `(name, value)` pairs learned so far. */
+  redactions: Redaction[];
   /** What `bindTools` last admitted. Read by tests, never by the harness. */
   readonly boundTools: readonly ToolDefinition[];
   /** Every generation this model produced, in order: proof the harness went through us. */
@@ -89,6 +98,8 @@ export class GatewayChatModel extends BaseChatModel {
     readonly budget?: Budget;
     readonly allowedTools?: ReadonlySet<string>;
     readonly maxCalls?: number;
+    readonly redact?: readonly string[];
+    readonly redactions?: readonly Redaction[];
     readonly boundTools?: readonly ToolDefinition[];
     readonly calls?: GenerationResult[];
   }) {
@@ -99,6 +110,8 @@ export class GatewayChatModel extends BaseChatModel {
     this.budget = init.budget;
     this.allowedTools = init.allowedTools;
     this.maxCalls = init.maxCalls;
+    this.redact = [...(init.redact ?? [])];
+    this.redactions = [...(init.redactions ?? [])];
     this.boundTools = [...(init.boundTools ?? [])];
     this.calls = init.calls ?? [];
   }
@@ -122,6 +135,8 @@ export class GatewayChatModel extends BaseChatModel {
       ...(this.budget === undefined ? {} : { budget: this.budget }),
       ...(this.allowedTools === undefined ? {} : { allowedTools: this.allowedTools }),
       ...(this.maxCalls === undefined ? {} : { maxCalls: this.maxCalls }),
+      redact: this.redact,
+      redactions: [...this.redactions],
       boundTools: admitted,
       calls: this.calls,
     });
@@ -133,6 +148,26 @@ export class GatewayChatModel extends BaseChatModel {
 
   override _identifyingParams(): Record<string, unknown> {
     return { alias: this.alias, fallbacks: [...this.fallbacks] };
+  }
+
+  /**
+   * Learn what to withhold from the tool calls the harness handed back.
+   *
+   * Only declared field names are bound and only string values -- the same rule as the
+   * native loop. A value the model mentions in free text has no field name to match.
+   */
+  #withhold(conversation: readonly Message[]): Redaction[] {
+    if (this.redact.length === 0) return [];
+    for (const message of conversation) {
+      for (const call of message.toolCalls) {
+        for (const pair of bindRedactions(this.redact, call.arguments)) {
+          if (!this.redactions.some(([name, value]) => name === pair[0] && value === pair[1])) {
+            this.redactions.push(pair);
+          }
+        }
+      }
+    }
+    return [...this.redactions];
   }
 
   /**
@@ -151,9 +186,11 @@ export class GatewayChatModel extends BaseChatModel {
     _options: BaseChatModelCallOptions,
     _runManager?: CallbackManagerForLLMRun,
   ): Promise<ChatResult> {
+    const conversation = toAidMessages(messages);
     const request = new CompletionRequest({
-      messages: toAidMessages(messages),
+      messages: conversation,
       tools: this.boundTools,
+      redactions: this.#withhold(conversation),
     });
     if (this.maxCalls !== undefined && this.calls.length >= this.maxCalls) {
       // Refused before the call, not after: an agent that has spent its step budget must

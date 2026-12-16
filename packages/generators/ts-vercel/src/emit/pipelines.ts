@@ -809,6 +809,28 @@ function generateRender(
   };
 }
 
+/** The `observability.redact` names a pipeline inherits, sorted and deduplicated. */
+function pipelineRedactions(pipeline: PipelineShape): string[] {
+  return [...new Set(pipeline.observability?.redact ?? [])].sort();
+}
+
+function completionRequestLines(
+  pipeline: PipelineShape,
+  messageExpression: string,
+  indent: string,
+): string[] {
+  const redacts = pipelineRedactions(pipeline).length > 0;
+  if (!redacts) {
+    return [`${indent}new CompletionRequest({ messages: [${messageExpression}] }),`];
+  }
+  return [
+    `${indent}new CompletionRequest({`,
+    `${indent}  messages: [${messageExpression}],`,
+    `${indent}  redactions: rendered.redactions(REDACT),`,
+    `${indent}}),`,
+  ];
+}
+
 function generateStepModule(
   ir: IR,
   pipeline: PipelineShape,
@@ -839,7 +861,7 @@ function generateStepModule(
     '  const call = async (text: string): Promise<string> => {',
     '    const result = await deps.gateway.generate(',
     `      ${literal(step.model)},`,
-    '      new CompletionRequest({ messages: [Message.user(text)] }),',
+    ...completionRequestLines(pipeline, 'Message.user(text)', '      '),
     `      { fallbacks: FALLBACKS${memberAccess(step.model)} ?? [] },`,
     '    );',
     ...(outputCheck
@@ -918,9 +940,18 @@ function streamRequestModule(
       : []),
     '  return {',
     `    alias: ${literal(step.model)},`,
-    '    request: new CompletionRequest({',
-    `      messages: [Message.user(${inputCheck ? 'verdict.text' : 'rendered.text'})],`,
-    '    }),',
+    ...(pipelineRedactions(pipeline).length === 0
+      ? [
+          `    request: new CompletionRequest({ messages: [Message.user(${
+            inputCheck ? 'verdict.text' : 'rendered.text'
+          })] }),`,
+        ]
+      : [
+          '    request: new CompletionRequest({',
+          `      messages: [Message.user(${inputCheck ? 'verdict.text' : 'rendered.text'})],`,
+          '      redactions: rendered.redactions(REDACT),',
+          '    }),',
+        ]),
     '  };',
     '}',
   ].join('\n');
@@ -1126,6 +1157,7 @@ function compositeHelpers(steps: readonly StepShape[]): string[] {
 
 export function emitPipelineModule(ir: IR, pipeline: PipelineShape): EmittedFile {
   const contextType = eventCast(ir, pipeline);
+  const all = [...walkSteps(ir, pipeline.steps)].map((entry) => entry.step);
   const steps = emitSteps(ir, pipeline, pipeline.steps, contextType, []);
 
   // The stream request is emitted only where the route is allowed to negotiate one, so
@@ -1147,7 +1179,6 @@ export function emitPipelineModule(ir: IR, pipeline: PipelineShape): EmittedFile
     streamStep !== undefined && streamStep.kind === 'generate'
       ? streamRequestModule(ir, pipeline, streamStep, contextType, streamLeading)
       : undefined;
-  const all = [...walkSteps(ir, pipeline.steps)].map((entry) => entry.step);
   const hasStructured = all.some((step) => step.kind === 'generate');
   const hasTool = all.some((step) => step.kind === 'tool');
   const hasComposite = all.some(isCompositeKind);
@@ -1224,13 +1255,19 @@ export function emitPipelineModule(ir: IR, pipeline: PipelineShape): EmittedFile
 
   const outputDeclaration = outputConstants(ir, pipeline);
   const decisionDeclaration = decisionConstants(ir, pipeline);
+  const redactions = hasStructured ? pipelineRedactions(pipeline) : [];
+  const redactDeclaration =
+    redactions.length === 0 ? '' : `const REDACT: readonly string[] = ${literal(redactions)};`;
 
   const factory = [
     '/** The declared pipeline, in step order. */',
     `export function ${camel(pipeline.id)}Pipeline(): Pipeline {`,
-    '  return new Pipeline([',
-    ...steps.map((step) => `    [${literal(step.name)}, ${step.constant}],`),
-    '  ]);',
+    '  return new Pipeline(',
+    '    [',
+    ...steps.map((step) => `      [${literal(step.name)}, ${step.constant}],`),
+    '    ],',
+    `    { name: ${literal(pipeline.id)} },`,
+    '  );',
     '}',
   ].join('\n');
 
@@ -1240,6 +1277,7 @@ export function emitPipelineModule(ir: IR, pipeline: PipelineShape): EmittedFile
       header,
       outputDeclaration,
       decisionDeclaration,
+      redactDeclaration,
       ...steps.map((step) => step.text).filter((text) => text.length > 0),
       factory,
       ...(streamModule === undefined ? [] : [streamModule]),
@@ -1414,12 +1452,21 @@ export function emitRouteModule(ir: IR, pipeline: PipelineShape): EmittedFile {
     importStatement('@aid-framework/runtime', [
       { name: 'PipelineError', type: false },
       { name: 'PipelineContext', type: true },
+      { name: 'recordAidAttribute', type: false },
+      { name: 'recordException', type: false },
+      { name: 'serverSpan', type: false },
+      { name: 'withActiveSpanContext', type: false },
+      ...(streaming ? [{ name: 'withSpanAsyncIterable', type: false }] : []),
     ]),
     importStatement('../control.js', [{ name: 'seeded', type: false }]),
     ...(streaming ? [importStatement('../deps.js', [{ name: 'getDeps', type: false }])] : []),
     ...(canBlock
       ? [importStatement('../guardrails.js', [{ name: 'guardrailBlock', type: false }])]
       : []),
+    importStatement('../observability.js', [
+      { name: 'flushTelemetry', type: false },
+      { name: 'startRouteObservability', type: false },
+    ]),
     importStatement(`../pipelines/${toSnakeCase(pipeline.id)}.js`, [
       { name: `${camel(pipeline.id)}Pipeline`, type: false },
       ...(streaming ? [{ name: `${camel(pipeline.id)}StreamRequest`, type: false }] : []),
@@ -1432,7 +1479,6 @@ export function emitRouteModule(ir: IR, pipeline: PipelineShape): EmittedFile {
       ? [
           importStatement('../sse.js', [
             { name: 'EVENT_STREAM', type: false },
-            { name: 'RouteHeaders', type: true },
             { name: 'toEventStream', type: false },
             { name: 'wantsEventStream', type: false },
           ]),
@@ -1442,120 +1488,151 @@ export function emitRouteModule(ir: IR, pipeline: PipelineShape): EmittedFile {
     .filter((line) => line.length > 0)
     .join('\n');
 
+  const blockReturn = (indent: string): string[] => [
+    `${indent}const block = guardrailBlock(error);`,
+    `${indent}if (block !== undefined) {`,
+    `${indent}  return respond({`,
+    `${indent}    status: 400,`,
+    `${indent}    body: { error: block.message, guardrail: block.guardrail, stage: block.stage },`,
+    `${indent}  });`,
+    `${indent}}`,
+  ];
+
   const body = [
     '/** The method and path this handler answers, as declared in the spec. */',
     `export const ROUTE = { method: ${literal(
       trigger.method.toUpperCase(),
     )}, path: ${literal(trigger.path)} } as const;`,
     '',
+    '/** The header half of the Fetch API that a route handler actually uses. */',
+    'export interface RouteHeaders {',
+    '  readonly get: (name: string) => string | null;',
+    '}',
+    '',
     '/** The request half of the Fetch API that a route handler actually uses. */',
     'export interface RouteRequest {',
     '  readonly json: () => Promise<unknown>;',
-    ...(streaming
-      ? [
-          "  /** Present when the adapter forwards the incoming request's headers. */",
-          '  readonly headers?: RouteHeaders;',
-        ]
-      : []),
+    "  /** Present when the adapter forwards the incoming request's headers. */",
+    '  readonly headers?: RouteHeaders;',
     '}',
     '',
     'export interface RouteResponse {',
     '  readonly status: number;',
     '  readonly body: unknown;',
-    ...(streaming
-      ? [
-          '  /** `content-type` and any other header the adapter must copy onto the response. */',
-          '  readonly headers?: Readonly<Record<string, string>>;',
-          '  /** `null` on a streamed response, where `stream` carries the content instead. */',
-          '  readonly stream?: ReadableStream<Uint8Array>;',
-        ]
-      : []),
+    '  /** `content-type` and any other header the adapter must copy onto the response. */',
+    '  readonly headers?: Readonly<Record<string, string>>;',
+    '  /** `null` on a streamed response, where `stream` carries the content instead. */',
+    '  readonly stream?: ReadableStream<Uint8Array>;',
     '}',
     '',
     '/**',
-    ' * Run the pipeline for one request. The body is validated before the pipeline runs;',
-    ' * a guardrail that refuses the request is a 400, and any other pipeline failure is a',
-    ' * 502 -- the request was well formed, the run was not.',
+    ' * Run the pipeline for one request inside a SERVER span. The body is validated before',
+    ' * the pipeline runs; a guardrail that refuses the request is a 400, and any other',
+    ' * pipeline failure is a 502 -- the request was well formed, the run was not. Incoming',
+    ' * W3C trace context is honoured, and buffered telemetry is flushed before the response',
+    ' * resolves so a serverless host does not drop the last span.',
     ...(streaming
       ? [
           ' *',
           " * A caller that sends `Accept: text/event-stream` gets the run's one `generate` step",
           ' * as it is produced, in the frames the gateway yields. Every check that runs before',
           ' * the model call still runs before the first frame: nothing is sent until the',
-          ' * prompt the model sees is the prompt the buffered path would have sent.',
+          ' * prompt the model sees is the prompt the buffered path would have sent. The server',
+          ' * span stays open across every read of the stream and ends, with a flush, when the',
+          ' * stream closes, fails or is cancelled.',
         ]
       : []),
     ' */',
     `export async function ${handler}(request: RouteRequest): Promise<RouteResponse> {`,
-    '  let payload: unknown;',
+    '  startRouteObservability();',
+    '  const handle = serverSpan(ROUTE.method, ROUTE.path, {',
+    "    traceparent: request.headers?.get('traceparent') ?? undefined,",
+    "    tracestate: request.headers?.get('tracestate') ?? undefined,",
+    '  });',
+    ...(streaming ? ['  let streamingResponse = false;'] : []),
     '  try {',
-    '    payload = await request.json();',
-    '  } catch {',
-    "    return { status: 400, body: { error: 'request body is not valid JSON' } };",
-    '  }',
-    `  const parsed = ${requestSchema}.safeParse(payload);`,
-    '  if (!parsed.success) {',
-    "    return { status: 400, body: { error: 'request body does not match the declared schema' } };",
-    '  }',
+    '    return await withActiveSpanContext(handle, async () => {',
+    '      const respond = (response: RouteResponse): RouteResponse => {',
+    "        recordAidAttribute(handle.span, 'httpStatus', response.status);",
+    '        return response;',
+    '      };',
+    '      let payload: unknown;',
+    '      try {',
+    '        payload = await request.json();',
+    '      } catch {',
+    "        return respond({ status: 400, body: { error: 'request body is not valid JSON' } });",
+    '      }',
+    `      const parsed = ${requestSchema}.safeParse(payload);`,
+    '      if (!parsed.success) {',
+    '        return respond({',
+    '          status: 400,',
+    "          body: { error: 'request body does not match the declared schema' },",
+    '        });',
+    '      }',
     ...(streaming
       ? [
-          '  if (wantsEventStream(request.headers)) {',
-          '    try {',
-          `      const streaming = await ${camel(pipeline.id)}StreamRequest(seeded(parsed.data));`,
-          '      return {',
-          '        status: 200,',
-          '        body: null,',
-          "        headers: { 'content-type': EVENT_STREAM, 'cache-control': 'no-store' },",
-          '        stream: toEventStream(getDeps().gateway.stream(streaming.alias, streaming.request)),',
-          '      };',
-          '    } catch (error) {',
-          ...(canBlock
-            ? [
-                '      const block = guardrailBlock(error);',
-                '      if (block !== undefined) {',
-                '        return {',
-                '          status: 400,',
-                '          body: { error: block.message, guardrail: block.guardrail, stage: block.stage },',
-                '        };',
-                '      }',
-              ]
-            : []),
-          '      if (error instanceof PipelineError) {',
-          '        return { status: 502, body: { error: error.message } };',
+          '      if (wantsEventStream(request.headers)) {',
+          '        try {',
+          `          const streaming = await ${camel(pipeline.id)}StreamRequest(seeded(parsed.data));`,
+          '          const stream = toEventStream(',
+          '            withSpanAsyncIterable(',
+          '              handle,',
+          '              getDeps().gateway.stream(streaming.alias, streaming.request),',
+          '            ),',
+          '            flushTelemetry,',
+          '          );',
+          '          streamingResponse = true;',
+          '          return respond({',
+          '            status: 200,',
+          '            body: null,',
+          "            headers: { 'content-type': EVENT_STREAM, 'cache-control': 'no-store' },",
+          '            stream,',
+          '          });',
+          '        } catch (error) {',
+          ...(canBlock ? blockReturn('          ') : []),
+          '          if (error instanceof PipelineError) {',
+          '            return respond({ status: 502, body: { error: error.message } });',
+          '          }',
+          '          throw error;',
+          '        }',
           '      }',
-          '      throw error;',
-          '    }',
-          '  }',
         ]
       : []),
-    '  let context: PipelineContext;',
-    '  try {',
-    `    context = await ${camel(pipeline.id)}Pipeline().run(seeded(parsed.data));`,
-    '  } catch (error) {',
-    ...(canBlock
-      ? [
-          '    const block = guardrailBlock(error);',
-          '    if (block !== undefined) {',
-          '      return {',
-          '        status: 400,',
-          '        body: { error: block.message, guardrail: block.guardrail, stage: block.stage },',
-          '      };',
-          '    }',
-        ]
-      : []),
-    '    if (error instanceof PipelineError) {',
-    '      return { status: 502, body: { error: error.message } };',
-    '    }',
-    '    throw error;',
-    '  }',
+    '      let context: PipelineContext;',
+    '      try {',
+    `        context = await ${camel(pipeline.id)}Pipeline().run(seeded(parsed.data));`,
+    '      } catch (error) {',
+    ...(canBlock ? blockReturn('        ') : []),
+    '        if (error instanceof PipelineError) {',
+    '          return respond({ status: 502, body: { error: error.message } });',
+    '        }',
+    '        throw error;',
+    '      }',
     finalStep === undefined
-      ? '  return { status: 204, body: null };'
+      ? '      return respond({ status: 204, body: null });'
       : [
-          `  const answer = context.require(${literal(finalStep.as)}) as ${answer ?? 'unknown'};`,
+          `      const answer = context.require(${literal(finalStep.as)}) as ${answer ?? 'unknown'};`,
           answer === undefined
-            ? '  return { status: 200, body: { answer } };'
-            : '  return { status: 200, body: { ...answer } };',
+            ? '      return respond({ status: 200, body: { answer } });'
+            : '      return respond({ status: 200, body: { ...answer } });',
         ].join('\n'),
+    '    });',
+    '  } catch (error) {',
+    '    if (handle.recordExceptions) {',
+    '      recordException(handle.span, error);',
+    '    }',
+    "    recordAidAttribute(handle.span, 'httpStatus', 500);",
+    '    throw error;',
+    '  } finally {',
+    ...(streaming
+      ? [
+          '    if (!streamingResponse) {',
+          '      handle.end();',
+          '      await flushTelemetry();',
+          '    }',
+        ]
+      : ['    handle.end();', '    await flushTelemetry();']),
+    '  }',
     '}',
   ].join('\n');
 

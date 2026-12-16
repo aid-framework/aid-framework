@@ -50,7 +50,7 @@ and lists what is declared, because generating a stack the spec never asked for 
 | `app/generated/control.ts` | The composite-step helpers the pipelines use |
 | `app/generated/schemas.ts` | zod schemas derived from the IR's `types` |
 | `app/generated/gateway/models.ts` | `ModelSpec` values and pinned aliases from the IR |
-| `app/generated/observability.ts` | Tracer setup |
+| `app/generated/observability.ts` | Tracer setup, OTLP/metrics lifecycle and per-request flush helpers |
 | `app/generated/guardrails.ts` | The guardrail policies the IR declares |
 | `app/generated/contracts/` | The interface each business module must satisfy |
 | `app/generated/pipelines/` | One module per pipeline, as ordinary async code |
@@ -74,11 +74,31 @@ than merging the two.
 ## Capabilities
 
 ```text
-http-trigger, streaming, json-schema, tool-calling, otel,
+http-trigger, streaming, json-schema, tool-calling, otel, metrics,
 embeddings, rerank, guardrails, agents, cursor-memory
 ```
 
-It emits against **zod** for structured output and **`otel-genai`** for tracing.
+It emits against **zod** for structured output and **`otel-genai`** for tracing. The manifest
+declares `metrics` because `@aid-framework/runtime` records `agent.cost`, `agent.tokens`,
+`eval.cost` and `eval.latency.p95`, and the emitted observability module installs the metric
+exporter beside the span exporter. It does not declare `agent-evals`; an `agent:` eval targeting
+this generator is refused rather than emitted with nothing to run it.
+
+### Observability
+
+The `observability` block is honoured, not refused. The generator writes the resolved settings
+(endpoint variable **name**, optional header variable name, metrics endpoint/header overrides,
+selected `signals`, and `redact`) into `generatedCapabilities()`, passes `observability.redact`
+into generated completion requests and the agent document, and emits `startObservability`,
+`startRouteObservability`, `tracingExportStatus`, `metricsExportStatus`, `flushTelemetry` and
+`shutdownObservability` into `app/generated/observability.ts`. Each generated route calls
+`startRouteObservability()` once per process, opens a SERVER span honouring incoming W3C
+`traceparent`/`tracestate`, runs the pipeline under that span context, records the HTTP status,
+and flushes buffered OTLP telemetry and the local JSONL sink before resolving the response. A
+streamed response keeps the SERVER span open until the stream closes, fails or is cancelled, then
+flushes. All of this uses `@aid-framework/runtime`'s dependency-free OTLP/HTTP JSON exporter over
+`fetch`; no vendor SDK is required. Nothing installs on import, and a long-lived Node host can
+call the exported `shutdownObservability()` for a bounded drain.
 
 `streaming` is a promise about the route, and the route keeps it: a pipeline served over
 `http` answers `Accept: text/event-stream` with the gateway's frames when the response is
@@ -91,9 +111,10 @@ run). The plan refuses the document and names the pipeline and step, rather than
 a route that quietly skips work. Steps *before* the `generate` still run, so tool and
 retrieval guardrails apply to a streamed answer exactly as they do to a buffered one.
 
-Because the emitted route cannot touch the `Request` itself, one thing is yours: the hand-written adapter. A
-streaming route's `RouteRequest` gains `headers`, and its `RouteResponse` gains `headers` and `stream`, so the
-adapter forwards `request.headers` and answers with the body it was handed:
+Because the emitted route cannot touch the `Request` itself, one thing is yours: the hand-written adapter. Every
+`RouteRequest` accepts optional `headers`, and every `RouteResponse` carries optional `headers` and `stream`, so the
+adapter forwards `request.headers` (used for W3C trace context and stream negotiation) and answers with the body it
+was handed:
 
 ```ts
 const result = await handleAnswerTicket({ json: () => request.json(), headers: request.headers });
@@ -103,8 +124,8 @@ if (result.stream !== undefined) {
 return Response.json(result.body, { status: result.status, headers: result.headers });
 ```
 
-Those fields exist only on routes whose pipeline can stream, so an adapter for a buffered route — like the one in
-`examples/support-copilot-ts` — compiles and runs unchanged.
+Buffered routes leave `stream` undefined; streaming routes set it. The adapter in
+`examples/support-copilot-ts` uses exactly this shape and compiles for both.
 
 ## The `business/` seam
 

@@ -348,6 +348,9 @@ export function emitDeps(ir: IR): EmittedFile {
   return generated(paths.deps, moduleText(header.join('\n'), body));
 }
 
+/** The variable named when a document declares no `endpointEnv`. */
+const FALLBACK_ENDPOINT_ENV = 'OTEL_EXPORTER_OTLP_ENDPOINT';
+
 export function emitObservability(ir: IR): EmittedFile {
   const declared = ir.models
     .map((model) => model)
@@ -364,6 +367,13 @@ export function emitObservability(ir: IR): EmittedFile {
     if (dropped.length > 0) unrepresentable[model.id] = dropped;
   }
 
+  const declaredExport = ir.observability.export ?? 'none';
+  const endpointEnv = ir.observability.endpointEnv ?? FALLBACK_ENDPOINT_ENV;
+  const headersEnv = ir.observability.headersEnv;
+  const metricsEndpointEnv = ir.observability.metricsEndpointEnv;
+  const metricsHeadersEnv = ir.observability.metricsHeadersEnv;
+  const signals = [...(ir.observability.signals ?? ['traces', 'metrics'])];
+
   const payload = {
     capabilities: {
       declared: [...declared].sort(),
@@ -375,7 +385,16 @@ export function emitObservability(ir: IR): EmittedFile {
     generator: '@aid-framework/generator-ts-vercel',
     irVersion: ir.irVersion,
     models: { advertised: modelWired, unrepresentable },
-    observability: { redact: [...ir.observability.redact], trace: ir.observability.trace },
+    observability: {
+      export: declaredExport,
+      endpointEnv,
+      ...(headersEnv === undefined ? {} : { headersEnv }),
+      ...(metricsEndpointEnv === undefined ? {} : { metricsEndpointEnv }),
+      ...(metricsHeadersEnv === undefined ? {} : { metricsHeadersEnv }),
+      redact: [...ir.observability.redact],
+      signals,
+      trace: ir.observability.trace,
+    },
     placements: ir.deployments.map((deployment) => {
       const placement: Record<string, unknown> = { id: deployment.id };
       if (deployment.cloud !== undefined) placement.cloud = deployment.cloud;
@@ -387,30 +406,138 @@ export function emitObservability(ir: IR): EmittedFile {
     target: 'ts-vercel',
   };
 
-  const body = [
+  const importHeader = importStatement(RUNTIME, [
+    { name: 'configureExport', type: false },
+    { name: 'configureMetrics', type: false },
+    { name: 'ExportStatus', type: true },
+    { name: 'flushLocalTrace', type: false },
+    { name: 'flushObservability', type: false },
+    { name: 'shutdownObservability', type: false },
+  ]);
+
+  const capabilityReport = [
     '/**',
     ' * What this app was generated from and which capabilities it actually wires. A',
     ' * capability listed under `unwired` is one no emitter binds: it is reported rather',
-    ' * than silently dropped.',
+    ' * than silently dropped, and the observability block resolves every value the',
+    ' * generated startup helpers pass to the runtime.',
     ' */',
     'export function generatedCapabilities(): Record<string, unknown> {',
     `  return ${tsValue(payload, '  ')};`,
     '}',
   ].join('\n');
 
+  const tracingHelper = [
+    '/** Install the span exporter this document declared and report what happened. */',
+    'export function tracingExportStatus(serviceName: string): ExportStatus {',
+    '  return configureExport({',
+    '    serviceName,',
+    `    declared: ${literal(declaredExport)},`,
+    `    endpointEnv: ${literal(endpointEnv)},`,
+    ...(headersEnv === undefined ? [] : [`    headersEnv: ${literal(headersEnv)},`]),
+    `    signals: ${literal(signals)},`,
+    '  });',
+    '}',
+  ].join('\n');
+
+  const metricsHelper = [
+    '/** Install the metric exporter that publishes the series alerts watch. */',
+    'export function metricsExportStatus(serviceName: string): ExportStatus {',
+    '  return configureMetrics({',
+    '    serviceName,',
+    `    declared: ${literal(declaredExport)},`,
+    `    endpointEnv: ${literal(endpointEnv)},`,
+    ...(headersEnv === undefined ? [] : [`    headersEnv: ${literal(headersEnv)},`]),
+    `    signals: ${literal(signals)},`,
+    ...(metricsEndpointEnv === undefined
+      ? []
+      : [`    metricsEndpointEnv: ${literal(metricsEndpointEnv)},`]),
+    ...(metricsHeadersEnv === undefined
+      ? []
+      : [`    metricsHeadersEnv: ${literal(metricsHeadersEnv)},`]),
+    '  });',
+    '}',
+  ].join('\n');
+
+  const startHelper = [
+    '/**',
+    ' * Install the exporters this document declared and report each signal status. Call',
+    ' * once at startup, before serving; call `shutdownObservability` on the shutdown',
+    ' * lifecycle so buffered spans and metrics are flushed instead of lost.',
+    ' */',
+    'export function startObservability(serviceName: string): {',
+    '  readonly traces: ExportStatus;',
+    '  readonly metrics: ExportStatus;',
+    '} {',
+    '  return {',
+    '    traces: tracingExportStatus(serviceName),',
+    '    metrics: metricsExportStatus(serviceName),',
+    '  };',
+    '}',
+  ].join('\n');
+
+  const routeStartHelper = [
+    '/**',
+    ' * Start the declared exporters once for the generated route handlers. Next and',
+    ' * serverless hosts have no application entrypoint the generator owns, so each',
+    ' * generated route reaches this before opening its server span; a process that',
+    ' * calls `startObservability` itself still gets `already-configured` here.',
+    ' */',
+    `export function startRouteObservability(): void {`,
+    '  if (routeStarted) return;',
+    '  routeStarted = true;',
+    `  startObservability(${literal(ir.project.name)});`,
+    '}',
+  ].join('\n');
+
+  const flushHelper = [
+    '/**',
+    ' * Flush buffered OTLP spans/metrics and the local JSONL sink. Every generated route',
+    ' * awaits this after its server span ends. The timeout bounds each exporter flush, and',
+    ' * telemetry can never fail the request that produced it.',
+    ' */',
+    'export async function flushTelemetry(timeoutMs = 5000): Promise<void> {',
+    '  try {',
+    '    await flushObservability(timeoutMs);',
+    '  } catch {',
+    '    // Telemetry must never fail the request that produced it.',
+    '  }',
+    '  await flushLocalTrace();',
+    '}',
+  ].join('\n');
+
+  const state =
+    '/** Whether the generated routes have started the declared exporters. */\nlet routeStarted = false;';
+
+  const body = [
+    importHeader,
+    capabilityReport,
+    state,
+    tracingHelper,
+    metricsHelper,
+    startHelper,
+    routeStartHelper,
+    flushHelper,
+    localExportStatement(['flushObservability', 'shutdownObservability']),
+  ]
+    .filter((part) => part.length > 0)
+    .join('\n\n');
+
   return generated(paths.observability, moduleText(body));
 }
 
 const TARGET_WIRED = [
-  'http-trigger',
-  'json-schema',
-  'tool-calling',
-  'otel',
-  'embeddings',
-  'rerank',
-  'guardrails',
   'agents',
   'cursor-memory',
+  'embeddings',
+  'guardrails',
+  'http-trigger',
+  'json-schema',
+  'metrics',
+  'otel',
+  'rerank',
+  'streaming',
+  'tool-calling',
 ] as const;
 
 function wireable(capability: string): boolean {
