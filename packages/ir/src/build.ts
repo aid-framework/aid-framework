@@ -114,6 +114,7 @@ import {
   type ModelParams,
   type ModelShape,
   modelIdentity,
+  OBSERVABILITY_SIGNALS,
   type ObservabilityShape,
   type PipelineShape,
   type PipelineTrigger,
@@ -2210,6 +2211,9 @@ function buildObservability(
   const record = asRecord(raw) ?? {};
   const declared = asString(record.export);
   const endpointEnv = asString(record.endpointEnv);
+  const headersEnv = asString(record.headersEnv);
+  const metricsEndpointEnv = asString(record.metricsEndpointEnv);
+  const metricsHeadersEnv = asString(record.metricsHeadersEnv);
   const shape: ObservabilityShape = {
     trace: asBoolean(record.trace) ?? inherited?.trace ?? DEFAULT_OBSERVABILITY.trace,
     redact: Array.isArray(record.redact)
@@ -2219,6 +2223,13 @@ function buildObservability(
   if (processWide) {
     if (declared === 'otlp' || declared === 'none') shape.export = declared;
     if (endpointEnv !== undefined) shape.endpointEnv = endpointEnv;
+    if (headersEnv !== undefined) shape.headersEnv = headersEnv;
+    if (Array.isArray(record.signals)) {
+      const declaredSignals = asStringArray(record.signals);
+      shape.signals = OBSERVABILITY_SIGNALS.filter((signal) => declaredSignals.includes(signal));
+    }
+    if (metricsEndpointEnv !== undefined) shape.metricsEndpointEnv = metricsEndpointEnv;
+    if (metricsHeadersEnv !== undefined) shape.metricsHeadersEnv = metricsHeadersEnv;
     const feedback = buildFeedback(record.feedback);
     if (feedback !== undefined) shape.feedback = feedback;
     const alerts = buildAlerts(record.alerts);

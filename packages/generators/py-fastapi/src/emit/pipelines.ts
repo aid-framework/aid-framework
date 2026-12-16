@@ -1483,10 +1483,16 @@ export function emitPipeline(ir: IR, pipeline: PipelineShape): EmittedFile {
   }
 
   const steps = (pipeline.steps ?? []).filter((step) => step.kind !== 'emit');
+  const pipelineCall = call(
+    'Pipeline.of',
+    [...steps.map((step) => stepFunctionName(step, names)), `name=${JSON.stringify(pipeline.id)}`],
+    INDENT,
+    'return '.length,
+  );
   const factory = [
     `def ${factoryName(pipeline.id)}() -> Pipeline:`,
     pythonDoc(`The \`${pipeline.id}\` pipeline, in the order the spec declares it.`, INDENT),
-    `${INDENT}return Pipeline.of(${steps.map((step) => stepFunctionName(step, names)).join(', ')})`,
+    `${INDENT}return ${pipelineCall}`,
   ].join('\n');
 
   const stdlib: string[] = [];

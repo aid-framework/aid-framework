@@ -53,6 +53,7 @@ from aid_runtime.retrieval.types import (
     RetrieverBinding,
     ScoredChunk,
 )
+from aid_runtime.tracing import ATTRIBUTES, record_guardrail, retrieval_span
 from aid_runtime.types import TokenUsage
 
 __all__ = [
@@ -274,8 +275,17 @@ class Retriever:
     async def retrieve(self, query: str, *, top_k: int | None = None) -> RetrievalResult:
         """Search for ``query`` and return ranked, cited passages."""
         wanted = top_k if top_k is not None else self._binding.top_k
-        if wanted < 1:
-            raise ConfigurationError("top_k must be at least 1")
+        with retrieval_span(self._binding.retriever_id, top_k=wanted) as span:
+            if wanted < 1:
+                raise ConfigurationError("top_k must be at least 1")
+            result = await self._retrieve_query(query, wanted)
+            span.set_attribute(ATTRIBUTES["retrieval_items"], len(result.items))
+            span.set_attribute(ATTRIBUTES["retrieval_doc_ids"], list(result.doc_ids))
+            for record in result.guardrails:
+                record_guardrail(span, record)
+            return result
+
+    async def _retrieve_query(self, query: str, wanted: int) -> RetrievalResult:
         if self._knowledge_base_client is not None:
             return await self._retrieve_managed(query, wanted)
 

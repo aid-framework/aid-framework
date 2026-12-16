@@ -991,7 +991,7 @@ function supportPage() {
   }
   lines.push('');
   lines.push(
-    "Publishing takes two steps, and declaring the export is only the first: the series appear when the application entrypoint calls `metrics_export_status()`, and the entrypoint is the developer's own file, so no gate can require that call. `aid doctor` reports it as `cli/metrics-uninstalled` instead of leaving an alarm to watch an empty series.",
+    "Publishing takes two steps, and declaring the export is only the first: the series appear when the application entrypoint calls `start_observability()` (or calls `metrics_export_status()` beside `tracing_export_status()`), and the entrypoint is the developer's own file, so no gate can require that call. `aid doctor` reports it as `cli/metrics-uninstalled` instead of leaving an alarm to watch an empty series; from spec 0.41 a trace-only `signals: [traces]` selection deliberately omits metrics and raises no metrics warning. The generated `shutdown_observability()` flushes buffered spans and metrics at exit, and `aid doctor` warns with `cli/observability-shutdown-missing` when the entrypoint never calls it.",
   );
   lines.push('');
 

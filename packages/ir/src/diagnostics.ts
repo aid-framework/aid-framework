@@ -100,6 +100,8 @@ export const IR_DIAGNOSTIC_CODES = {
   evalTrajectory: 'ir/eval-trajectory',
   evalMetricVacuous: 'ir/eval-metric-vacuous',
   observabilityExport: 'ir/observability-export',
+  exportSignals: 'ir/export-signals',
+  exportHeadersWithoutOtlp: 'ir/export-headers-without-otlp',
   promptVersionStale: 'ir/prompt-version-stale',
   promotionRegression: 'ir/promotion-regression',
   promotionCost: 'ir/promotion-cost',
@@ -232,6 +234,14 @@ export const IR_DIAGNOSTIC_METADATA = {
   },
   'ir/observability-export': {
     condition: 'activity exported with `trace` off, or enterprise with no export',
+  },
+  'ir/export-signals': {
+    condition:
+      'an OTLP signal selection that is empty, unused without `export: otlp`, drops metrics while alerts are declared, or drops traces under the enterprise profile',
+  },
+  'ir/export-headers-without-otlp': {
+    condition:
+      'an OTLP header or separate metrics endpoint field declared while `export` is not `otlp`',
   },
   'ir/owner-missing': {
     condition: 'an enterprise document, agent or pipeline with no declared owner',

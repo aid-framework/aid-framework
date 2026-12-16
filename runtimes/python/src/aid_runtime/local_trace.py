@@ -23,17 +23,22 @@ import os
 import secrets
 import threading
 import time
+from collections.abc import Mapping
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from opentelemetry.trace import Span, Status
 
-__all__ = ["TRACE_DIR_ENV", "finish_span", "local_trace_enabled", "wrap_span"]
+__all__ = [
+    "TRACE_DIR_ENV",
+    "current_trace_ids",
+    "finish_span",
+    "local_trace_enabled",
+    "wrap_span",
+]
 
 TRACE_DIR_ENV = "AID_TRACE_DIR"
 
@@ -56,11 +61,29 @@ def wrap_span(
     name: str,
     kind: str,
     attributes: Mapping[str, Any] | None = None,
+    parent_trace_id: str | None = None,
+    parent_span_id: str | None = None,
 ) -> Span:
     """Return ``span`` itself unless a local trace is requested, else a recording proxy."""
     if not local_trace_enabled():
         return span
-    return cast("Span", _LocalSpan(span, name=name, kind=kind, attributes=attributes or {}))
+    return cast(
+        "Span",
+        _LocalSpan(
+            span,
+            name=name,
+            kind=kind,
+            attributes=attributes or {},
+            parent_trace_id=parent_trace_id,
+            parent_span_id=parent_span_id,
+        ),
+    )
+
+
+def current_trace_ids() -> tuple[str, str] | None:
+    """The innermost open local span's ``(span_id, trace_id)``, if any."""
+    open_spans = _OPEN.get()
+    return open_spans[-1] if open_spans else None
 
 
 def finish_span(span: Span) -> None:
@@ -89,6 +112,8 @@ def _jsonable(value: Any) -> Any:
         return value if math.isfinite(value) else str(value)
     if isinstance(value, list | tuple):
         return [_jsonable(item) for item in value]
+    if isinstance(value, Mapping):
+        return {str(key): _jsonable(item) for key, item in value.items()}
     return str(value)
 
 
@@ -137,6 +162,8 @@ class _LocalSpan:
         name: str,
         kind: str,
         attributes: Mapping[str, Any],
+        parent_trace_id: str | None = None,
+        parent_span_id: str | None = None,
     ) -> None:
         self._span = span
         self._name = name
@@ -152,9 +179,26 @@ class _LocalSpan:
 
         open_spans = _OPEN.get()
         parent = open_spans[-1] if open_spans else None
-        self._trace_id = parent[1] if parent is not None else secrets.token_hex(16)
-        self._span_id = secrets.token_hex(8)
-        self._parent_span_id = parent[0] if parent is not None else None
+        otel_context = span.get_span_context()
+        if getattr(otel_context, "is_valid", False):
+            self._trace_id = f"{otel_context.trace_id:032x}"
+            self._span_id = f"{otel_context.span_id:016x}"
+            self._parent_span_id = (
+                parent_span_id
+                if parent_trace_id is not None
+                else (parent[0] if parent is not None else None)
+            )
+        else:
+            if parent_trace_id is not None:
+                self._trace_id = parent_trace_id
+                self._parent_span_id = parent_span_id
+            elif parent is not None:
+                self._trace_id = parent[1]
+                self._parent_span_id = parent[0]
+            else:
+                self._trace_id = secrets.token_hex(16)
+                self._parent_span_id = None
+            self._span_id = secrets.token_hex(8)
         _OPEN.set((*open_spans, (self._span_id, self._trace_id)))
 
     def set_attribute(self, key: str, value: Any) -> None:

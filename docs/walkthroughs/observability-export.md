@@ -88,12 +88,16 @@ document cannot be quietly missing either half, and a target that installs no ex
 `export: otlp` rather than accept a destination nothing is sent to.
 
 The transport is the runtime's, and calling it is the app's. `py-fastapi` emits
-`tracing_export_status()` into `app/generated/observability.py`; called once at startup, it installs
-an OTLP/HTTP span exporter over a batched processor from `aid-runtime-python[otlp]`. Nothing is
-installed on import, so embedding AID does not decide telemetry for its host, and the SDK and
-exporter are an extra you install rather than a dependency the generator adds. The generated
-function never raises: an unset endpoint or a missing exporter comes back as a status whose `detail`
-names the fix, because telemetry that cannot start must not stop the service from serving.
+`start_observability()`, `tracing_export_status()`, `metrics_export_status()`, `install_tracing()`
+and `shutdown_observability()` into `app/generated/observability.py`; the startup helpers install
+OTLP/HTTP exporters over batched processors from `aid-runtime-python[otlp]`, the middleware makes
+every request one server span, and the shutdown helper flushes buffered telemetry. Nothing is
+installed on import, so embedding AID does not decide telemetry for its host. New scaffolds derive
+the `[otlp]` extra (and `[identity]` when a generated verifier is declared) into both dependency
+manifests; older scaffolds get a `cli/runtime-extra-missing` warning from `aid doctor`. The
+generated functions never raise: an unset endpoint, unset headers or a missing exporter comes back
+as a status whose `detail` names the fix, because telemetry that cannot start must not stop the
+service from serving.
 
 So add the intent on its own and the document is refused for saying half of it:
 
@@ -336,9 +340,14 @@ Three things this walkthrough once called unbuilt have shipped, and keeping the 
 is the point:
 
 - **The exporter is generated; calling it is the app's job.** `py-fastapi` emits
-  `tracing_export_status()` and `metrics_export_status()` into `app/generated/observability.py`, and
-  the app calls them at startup. Nothing installs on import, and the SDK plus OTLP exporter are
-  installed as the `aid-runtime-python[otlp]` extra rather than added to your dependency set.
+  `start_observability()`, `install_tracing()`, `shutdown_observability()` and the per-signal
+  status helpers into `app/generated/observability.py`, and the app calls them from its entrypoint
+  and lifespan. Nothing installs on import. New scaffolds derive the runtime extras the declared
+  gates need (`aid-runtime-python[otlp]`, plus `[identity]` for `verifiedBy: aid`) into
+  `pyproject.toml` and `requirements.txt`, and `aid doctor` warns about a missing helper, shutdown
+  flush, extra or environment-variable name. Spec 0.41 adds `headersEnv`, `signals` and separate
+  metrics endpoint/headers so trace-only backends such as LangSmith and Langfuse work without a
+  vendor SDK; see the [exporter walkthrough](otel-exporter.md#trace-only-backends-langsmith-and-langfuse).
   `ts-vercel` installs no exporter and refuses `export: otlp` instead of accepting a destination
   nothing is sent to ([features](../features.md); `docs/rfcs/0001-agents-at-scale.md` §10.8).
 - **Alerts are generated as infrastructure; dashboards are not.** Spec 0.30 adds

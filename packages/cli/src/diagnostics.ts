@@ -75,6 +75,18 @@ export const CLI_DIAGNOSTIC_CODES = {
   // the entrypoint, which belongs to the developer. A document may declare an alert whose
   // series nothing publishes, and that reports *no data*, which reads as healthy.
   metricsUninstalled: 'cli/metrics-uninstalled',
+  // The same boundary for spans, and the lifecycle that flushes them. `export: otlp`
+  // installs nothing until the entrypoint calls a starter, and a batched exporter loses
+  // its last batch when the process exits without calling the shutdown helper.
+  tracingUninstalled: 'cli/tracing-uninstalled',
+  observabilityShutdownMissing: 'cli/observability-shutdown-missing',
+  // A declared feature needs an extra in the runtime install (`[otlp]`, `[identity]`);
+  // a scaffold is write-once, so an older project can declare the feature while its
+  // pyproject and requirements still install the base package alone.
+  runtimeExtraMissing: 'cli/runtime-extra-missing',
+  // The names of required observability environment variables and whether this local
+  // environment sets them. Values are never read into a diagnostic or printed.
+  observabilityEnvMissing: 'cli/observability-env-missing',
   // `aid infra` originates these. A missing binary and a failed plan are separate codes
   // because they need different fixes; reporting both as "infra failed" would hide which.
   infraSubcommandRequired: 'cli/infra-subcommand-required',

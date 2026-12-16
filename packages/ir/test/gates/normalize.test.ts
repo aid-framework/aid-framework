@@ -73,6 +73,23 @@ describe('normalize gate', () => {
     expect(canonicalJson(normalize(once))).toBe(canonicalJson(once));
   });
 
+  it('keeps 0.41 OTLP transport fields on the normalized root, not pipelines', () => {
+    const { ir, byGate } = gateFixture('v41-observability.yaml');
+
+    expect(byGate.normalize.diagnostics).toEqual([]);
+    expect(isNormalized(ir)).toBe(true);
+    expect(ir.observability.headersEnv).toBe('OTEL_EXPORTER_OTLP_HEADERS');
+    expect(ir.observability.signals).toEqual(['traces', 'metrics']);
+    expect(ir.observability.metricsEndpointEnv).toBe('OTEL_EXPORTER_OTLP_METRICS_ENDPOINT');
+    expect(ir.observability.metricsHeadersEnv).toBe('OTEL_EXPORTER_OTLP_METRICS_HEADERS');
+    for (const pipeline of ir.pipelines) {
+      expect(pipeline.observability.headersEnv).toBeUndefined();
+      expect(pipeline.observability.signals).toBeUndefined();
+      expect(pipeline.observability.metricsEndpointEnv).toBeUndefined();
+      expect(pipeline.observability.metricsHeadersEnv).toBeUndefined();
+    }
+  });
+
   it('is order-independent: YAML key order and whitespace cannot change it', () => {
     const a = buildFixture('key-order-a.yaml').ir;
     const b = buildFixture('key-order-b.yaml').ir;

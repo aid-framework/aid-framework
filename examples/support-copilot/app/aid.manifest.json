@@ -152,7 +152,7 @@
       "generatorVersion": "0.1.219",
       "owner": "generated",
       "path": "app/generated/observability.py",
-      "sha256": "664418bbc5417f5139f117216c41473fea43aa9ab78a7c0239db62ccd0363aae"
+      "sha256": "02dfa05adbc128d0fbe558629116c0dcaff2f18cf4adca8e1b859a1dd8c742a7"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
@@ -166,7 +166,7 @@
       "generatorVersion": "0.1.219",
       "owner": "generated",
       "path": "app/generated/pipelines/answer_ticket.py",
-      "sha256": "62b85bd51af5824a5751f3bba734b53ffbbfd9302ab606e42e86b9a66ebb3e46"
+      "sha256": "01b85a491beadefbc813f271daf6384bac374c820693c00e7a7fd70a69442793"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
@@ -298,7 +298,7 @@
   "generatedBy": {
     "generator": "@aid-framework/generator-py-fastapi",
     "generatorVersion": "0.1.219",
-    "irVersion": "0.6.0"
+    "irVersion": "0.7.0"
   },
   "manifestVersion": 1
 }

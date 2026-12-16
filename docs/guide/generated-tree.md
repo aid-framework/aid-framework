@@ -148,7 +148,7 @@ it.
 | `guardrails.py` | The policy table and `guardrail_block`, which turns a block into an HTTP 400. |
 | `gateway/models.py` | Model aliases, params, cost profiles and the fallback chain as data. |
 | `deps.py` | The `Deps` dataclass, `build_deps()` and the `get_deps()` singleton. |
-| `observability.py` | Trace hooks the runtime calls around each step. |
+| `observability.py` | Trace hooks the runtime calls around each step, plus the export helpers (`start_observability`, `install_tracing`, `shutdown_observability`). |
 | `sse.py` | Event-stream framing. Emitted for a streaming deployment only. |
 | `Dockerfile` | The image a deployment with `target: container` runs. |
 | `retrieval/` | `bindings.py` for query-time search, `ingest/<store>.py` for the write path. |
@@ -185,7 +185,7 @@ argument or an environment layer: the process reads a declared secret when a mod
   "generatedBy": {
     "generator": "@aid-framework/generator-py-fastapi",
     "generatorVersion": "<version that ran gen>",
-    "irVersion": "0.6.0"
+    "irVersion": "0.7.0"
   },
   "files": [
     {

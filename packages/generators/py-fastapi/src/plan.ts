@@ -26,7 +26,7 @@ import {
 } from '@aid-framework/generator-sdk';
 import type { IR } from '@aid-framework/ir';
 
-import { emitAgents, hasAgents } from './emit/agents.js';
+import { emitAgents, generatedVerifierIdentity, hasAgents } from './emit/agents.js';
 import { emitBatch, hasBatchDeployment } from './emit/batch.js';
 import { emitBusinessToolSeed, emitContractsInit, emitToolContract } from './emit/contracts.js';
 import { emitControl, hasComposite } from './emit/control.js';
@@ -110,12 +110,29 @@ export function filesFor(ir: IR): GeneratedFile[] {
       name: ir.project.name,
       ...(ir.project.description === undefined ? {} : { description: ir.project.description }),
       runtimeVersion: GENERATOR_VERSION,
+      runtimeExtras: runtimeExtras(ir),
     }),
     scaffoldCi(ciProfile(), cliRangeFor(GENERATOR_VERSION)),
     ...evalsScaffold(ir),
     ...releaseScaffold(ir),
     scaffoldInfraPlan({ target: PY_FASTAPI_MANIFEST.target }, cliRangeFor(GENERATOR_VERSION)),
   ].sort(byPath);
+}
+
+/**
+ * Runtime extras the declared gates need installed beside the base runtime package.
+ *
+ * The scaffold is written once, so extras are derived at generation time from the spec:
+ * `otlp` when export is declared (the base SDK cannot send, only the separate exporter
+ * distribution can), and `identity` when AID generates the verifier. A generated image
+ * installs these from `pyproject.toml`; omitting one turns a declared feature into a
+ * startup status naming a missing package.
+ */
+function runtimeExtras(ir: IR): string[] {
+  const extras = new Set<string>();
+  if (ir.observability.export === 'otlp') extras.add('otlp');
+  if (generatedVerifierIdentity(ir) !== undefined) extras.add('identity');
+  return [...extras].sort();
 }
 
 /** The scaffold profile for this target; the spec path follows the manifest's root. */

@@ -89,7 +89,7 @@
       "generatorVersion": "0.1.219",
       "owner": "generated",
       "path": "app/generated/observability.py",
-      "sha256": "2f4c30d0f9eff7dc10816d257a776ea0930a5615e425a0968241a646f73bdacb"
+      "sha256": "93f6abafccf7036af64876e1ea5ca8febcb7073a55af3d1a93c70e93c6b14de8"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
@@ -103,7 +103,7 @@
       "generatorVersion": "0.1.219",
       "owner": "generated",
       "path": "app/generated/pipelines/answer_message.py",
-      "sha256": "8a224e524c3098a91b7fdeaf005dede8d1b9fe82ac56f6212da5fc93039bf5d6"
+      "sha256": "0a0b1453d49a5d4eb9b16e48e297f9d6370bf3148b73cea4be456e9645bec187"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",
@@ -165,7 +165,7 @@
   "generatedBy": {
     "generator": "@aid-framework/generator-py-fastapi",
     "generatorVersion": "0.1.219",
-    "irVersion": "0.6.0"
+    "irVersion": "0.7.0"
   },
   "manifestVersion": 1
 }

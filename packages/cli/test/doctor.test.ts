@@ -292,4 +292,141 @@ describe('aid doctor', () => {
     expect(repaired.code).toBe(0);
     expect(codes(repaired)).not.toContain('cli/metrics-uninstalled');
   });
+
+  it('warns when an exporting entrypoint omits the startup calls and the shutdown flush', () => {
+    const made = bare();
+    expect(aid(made, ['init', '.', '--template', 'enterprise-approvals']).code).toBe(0);
+    expect(aid(made, ['gen']).code).toBe(0);
+
+    // The scaffold derives the extras the declared gates need.
+    expect(made.read('pyproject.toml')).toContain('aid-runtime-python[otlp]');
+    expect(made.read('requirements.txt')).toContain('aid-runtime-python[otlp]');
+
+    made.write('app/main.py', 'app = object()\n');
+    const warned = aid(made, ['doctor', '--json']);
+    expect(warned.code).toBe(0);
+    expect(codes(warned)).toEqual(
+      expect.arrayContaining([
+        'cli/tracing-uninstalled',
+        'cli/metrics-uninstalled',
+        'cli/observability-shutdown-missing',
+      ]),
+    );
+    expect(codes(warned)).not.toContain('cli/runtime-extra-missing');
+
+    made.write(
+      'app/main.py',
+      [
+        'from app.generated.observability import (',
+        '    shutdown_observability,',
+        '    start_observability,',
+        ')',
+        '',
+        'start_observability("claims-desk")',
+        'shutdown_observability()',
+        '',
+      ].join('\n'),
+    );
+    const fixed = aid(made, ['doctor', '--json']);
+    expect(fixed.code).toBe(0);
+    expect(codes(fixed)).not.toEqual(
+      expect.arrayContaining([
+        'cli/tracing-uninstalled',
+        'cli/metrics-uninstalled',
+        'cli/observability-shutdown-missing',
+      ]),
+    );
+  });
+
+  it('does not ask for metrics installation when signals selects traces only', () => {
+    const made = bare();
+    expect(aid(made, ['init', '.', '--template', 'enterprise-approvals']).code).toBe(0);
+    const shipped = made.read(SPEC_PATH);
+    const spec = shipped.replace(
+      'observability:\n  trace: true\n  export: otlp\n  endpointEnv: OTEL_EXPORTER_OTLP_ENDPOINT\n',
+      'observability:\n  trace: true\n  export: otlp\n  endpointEnv: OTEL_EXPORTER_OTLP_ENDPOINT\n  signals: [traces]\n',
+    );
+    expect(spec).not.toBe(shipped);
+    made.setSpec(spec);
+    expect(aid(made, ['validate']).code).toBe(0);
+    expect(aid(made, ['gen']).code).toBe(0);
+
+    made.write(
+      'app/main.py',
+      [
+        'from app.generated.observability import shutdown_observability, tracing_export_status',
+        '',
+        'tracing_export_status("claims-desk")',
+        'shutdown_observability()',
+        '',
+      ].join('\n'),
+    );
+    const run = aid(made, ['doctor', '--json']);
+    expect(run.code).toBe(0);
+    expect(codes(run)).not.toContain('cli/metrics-uninstalled');
+  });
+
+  it('warns when an older scaffold installs the base runtime without the needed extras', () => {
+    const made = bare();
+    expect(aid(made, ['init', '.', '--template', 'enterprise-approvals']).code).toBe(0);
+    expect(aid(made, ['gen']).code).toBe(0);
+    const base = [
+      'aid-runtime-python>=0.1.200,<0.2',
+      'fastapi>=0.115,<1',
+      'uvicorn>=0.30,<1',
+      '',
+    ].join('\n');
+    made.write('requirements.txt', base);
+    const pyproject = made
+      .read('pyproject.toml')
+      .replace('aid-runtime-python[otlp]>=', 'aid-runtime-python>=');
+    expect(pyproject).not.toContain('aid-runtime-python[');
+    made.write('pyproject.toml', pyproject);
+
+    const run = aid(made, ['doctor', '--json']);
+    expect(run.code).toBe(0);
+    const warnings = diagnosticsOf(run).filter(
+      (diagnostic) => diagnostic.code === 'cli/runtime-extra-missing',
+    );
+    expect(warnings).toHaveLength(2);
+    const files = warnings.map((warning) => warning.message).join('\n');
+    expect(files).toContain('pyproject.toml');
+    expect(files).toContain('requirements.txt');
+    expect(files).toContain('[otlp]');
+  });
+
+  it('lists required environment names and never prints their values', () => {
+    const made = bare();
+    expect(aid(made, ['init', '.', '--template', 'enterprise-approvals']).code).toBe(0);
+    expect(aid(made, ['gen']).code).toBe(0);
+    made.write('app/main.py', 'app = object()\n');
+    const name = 'OTEL_EXPORTER_OTLP_ENDPOINT';
+    const previous = process.env[name];
+    const secret = 'collector-secret-value-must-not-appear';
+    try {
+      delete process.env[name];
+      const missing = aid(made, ['doctor', '--json']);
+      expect(missing.code).toBe(0);
+      const missingWarning = diagnosticsOf(missing).find(
+        (diagnostic) => diagnostic.code === 'cli/observability-env-missing',
+      );
+      expect(missingWarning?.message).toContain(name);
+      const report = missing.json<{ observability?: { requiredEnv: string[] } }>();
+      expect(report.observability?.requiredEnv).toEqual([name]);
+
+      process.env[name] = secret;
+      const set = aid(made, ['doctor', '--json']);
+      expect(set.code).toBe(0);
+      expect(codes(set)).not.toContain('cli/observability-env-missing');
+      expect(set.stdout).not.toContain(secret);
+      expect(JSON.stringify(diagnosticsOf(set))).not.toContain(secret);
+      const text = aid(made, ['doctor']);
+      expect(text.code).toBe(0);
+      expect(text.stdout).toContain(`observability: required environment variables: ${name}`);
+      expect(text.stdout).not.toContain(secret);
+    } finally {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    }
+  });
 });

@@ -43,11 +43,11 @@ A cloud name is not a runtime: `cloud: kubernetes`, `cloud: k8s` and `cloud: ope
 
 Only `py-fastapi` publishes them, so a document that asks for an alert and generates for `ts-vercel` is refused with `ir/alerts-unproduced`, naming the metric and the target that would have written nothing.
 
-Publishing takes two steps, and declaring the export is only the first: the series appear when the application entrypoint calls `metrics_export_status()`, and the entrypoint is the developer's own file, so no gate can require that call. `aid doctor` reports it as `cli/metrics-uninstalled` instead of leaving an alarm to watch an empty series.
+Publishing takes two steps, and declaring the export is only the first: the series appear when the application entrypoint calls `start_observability()` (or calls `metrics_export_status()` beside `tracing_export_status()`), and the entrypoint is the developer's own file, so no gate can require that call. `aid doctor` reports it as `cli/metrics-uninstalled` instead of leaving an alarm to watch an empty series; from spec 0.41 a trace-only `signals: [traces]` selection deliberately omits metrics and raises no metrics warning. The generated `shutdown_observability()` flushes buffered spans and metrics at exit, and `aid doctor` warns with `cli/observability-shutdown-missing` when the entrypoint never calls it.
 
 ## Spec language
 
-The current spec language version is `0.40`.
+The current spec language version is `0.41`.
 A construct that needs a later version is reported as `spec/not-supported`, naming the version it needs, instead of being ignored.
 
 Retriever chunking strategies are all implemented in both runtimes:

@@ -77,4 +77,4 @@ async def reply(ctx: PipelineContext) -> PipelineContext:
 def answer_message_pipeline() -> Pipeline:
     """The `answer_message` pipeline, in the order the spec declares it."""
 
-    return Pipeline.of(triage, _guard_1, reply)
+    return Pipeline.of(triage, _guard_1, reply, name="answer_message")

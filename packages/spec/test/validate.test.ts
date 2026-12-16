@@ -2100,6 +2100,98 @@ describe('observability', () => {
 
     expect(validateSpec(document)).toEqual([]);
   });
+
+  function doc41(): Record<string, unknown> {
+    const document = doc();
+    document.specVersion = '0.41';
+    const deployments = document.deployments as Record<string, Record<string, unknown>>;
+    const prod = deployments.prod;
+    if (prod === undefined) throw new Error('the fixture has no prod deployment');
+    prod.network = {
+      ingress: 'internal',
+      allowFrom: ['10.0.0.0/8'],
+      egress: 'declared-only',
+    };
+    return document;
+  }
+
+  it('accepts the 0.41 OTLP transport fields', () => {
+    const document = doc41();
+    Object.assign(document.observability as Record<string, unknown>, {
+      headersEnv: 'OTEL_EXPORTER_OTLP_HEADERS',
+      signals: ['traces', 'metrics'],
+      metricsEndpointEnv: 'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT',
+      metricsHeadersEnv: 'OTEL_EXPORTER_OTLP_METRICS_HEADERS',
+    });
+
+    expect(validateSpec(document)).toEqual([]);
+  });
+
+  it('accepts a trace-only signal selection', () => {
+    const document = doc41();
+    (document.observability as Record<string, unknown>).signals = ['traces'];
+
+    expect(validateSpec(document)).toEqual([]);
+  });
+
+  it('refuses the 0.41 transport fields below 0.41 with the version that needs them', () => {
+    const document = doc41();
+    document.specVersion = '0.40';
+    Object.assign(document.observability as Record<string, unknown>, {
+      headersEnv: 'OTEL_EXPORTER_OTLP_HEADERS',
+      signals: ['traces'],
+      metricsEndpointEnv: 'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT',
+      metricsHeadersEnv: 'OTEL_EXPORTER_OTLP_METRICS_HEADERS',
+    });
+
+    const diagnostics = validateSpec(document);
+
+    expect(codes(diagnostics)).toEqual([
+      DIAGNOSTIC_CODES.notSupported,
+      DIAGNOSTIC_CODES.notSupported,
+      DIAGNOSTIC_CODES.notSupported,
+      DIAGNOSTIC_CODES.notSupported,
+    ]);
+    expect(paths(diagnostics).sort()).toEqual([
+      'observability.headersEnv',
+      'observability.metricsEndpointEnv',
+      'observability.metricsHeadersEnv',
+      'observability.signals',
+    ]);
+    for (const diagnostic of diagnostics) {
+      expect(diagnostic.message).toContain('requires specVersion 0.41');
+      expect(diagnostic.hint).toContain('set specVersion: "0.41"');
+    }
+  });
+
+  it('refuses a transport env field that holds a value instead of a variable name', () => {
+    const document = doc41();
+    Object.assign(document.observability as Record<string, unknown>, {
+      headersEnv: 'x-api-key=secret',
+    });
+
+    const diagnostics = validateSpec(document);
+
+    expect(diagnostics).toHaveLength(1);
+    expect(paths(diagnostics)).toEqual(['observability.headersEnv']);
+  });
+
+  it('refuses an empty, unknown or duplicated signal selection', () => {
+    const cases: readonly [readonly string[], readonly string[]][] = [
+      [[], ['observability.signals']],
+      [['logs'], ['observability.signals[0]']],
+      [['traces', 'traces'], ['observability.signals']],
+    ];
+    for (const [signals, expectedPaths] of cases) {
+      const document = doc41();
+      (document.observability as Record<string, unknown>).signals = signals;
+
+      const diagnostics = validateSpec(document);
+
+      expect(codes(diagnostics)).toEqual([DIAGNOSTIC_CODES.schemaViolation]);
+      expect(paths(diagnostics)).toEqual(expectedPaths);
+    }
+  });
 });
 
 describe('the batch surface', () => {

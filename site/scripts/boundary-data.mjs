@@ -179,10 +179,18 @@ export const BOUNDARY_TABLE_METADATA = Object.freeze({
     risk: 'A scripted trajectory verifies policy and plumbing, **not** model behaviour',
   },
   'Observability export': {
-    codes: ['ir/observability-export', 'ir/alerts-unexported', 'ir/alerts-unproduced'],
-    generated: 'The OTel spans and the declared dashboards and alerts as code',
-    provide: 'A collector endpoint, and calling `metrics_export_status()` for the alerts to fire',
-    risk: 'Traces are opt-in; an undeclared signal has no dashboard',
+    codes: [
+      'ir/observability-export',
+      'ir/alerts-unexported',
+      'ir/alerts-unproduced',
+      'ir/export-signals',
+      'ir/export-headers-without-otlp',
+    ],
+    generated:
+      'The OTel spans, the declared alarms as code, and the helpers that install the exporters and flush them at shutdown',
+    provide:
+      'A collector endpoint (and the `headersEnv` variable for an authenticated backend), `start_observability()`/`install_tracing()`/`shutdown_observability()` in your entrypoint, and the runtime extras',
+    risk: 'Traces are opt-in; a trace-only backend needs `signals: [traces]`; an undeclared signal has no dashboard',
   },
   'Promotion and self-improvement': {
     codes: ['ir/promotion-regression', 'ir/promotion-cost', 'ir/promotion-approval'],

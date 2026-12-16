@@ -978,7 +978,7 @@ interface Generator {
   emitsAgainst: {                     // the ecosystem libs it generates against
     orchestration?: 'langgraph' | 'llamaindex' | 'dspy' | 'vercel-ai' | 'semantic-kernel';
     structuredOutput?: 'pydantic' | 'instructor' | 'zod';
-    tracing?: 'otel-genai' | 'langfuse' | 'langsmith';
+    tracing?: 'otel-genai';          // LangSmith/Langfuse are OTLP endpoints, not native integrations
   };
   output: { root: string; generatedDir: string };
   plan(ir: IR, ctx: GenContext): Plan;      // pure: IR -> intended file set (no writes)

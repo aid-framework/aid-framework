@@ -131,7 +131,7 @@
       "generatorVersion": "0.1.219",
       "owner": "generated",
       "path": "app/generated/observability.ts",
-      "sha256": "de3b698c1c3e9e49310ecf2efa724af6d3749737855e9e43e4e1020fef283c9a"
+      "sha256": "56096bae349b17bc160010a40845b7930c33bba754d9b6fea9b159bcabc406c5"
     },
     {
       "generator": "@aid-framework/generator-ts-vercel",
@@ -256,7 +256,7 @@
   "generatedBy": {
     "generator": "@aid-framework/generator-ts-vercel",
     "generatorVersion": "0.1.219",
-    "irVersion": "0.6.0"
+    "irVersion": "0.7.0"
   },
   "manifestVersion": 1
 }

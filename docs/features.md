@@ -4,7 +4,7 @@ description: "What ships out of the box, which cloud runs each deployment target
 
 # Features
 
-The provider and cloud lists are read from the declarations the compiler enforces, not maintained by hand. Everything else is a registry that a test holds to those declarations and to the release that first shipped each entry. The spec language is at `0.40`.
+The provider and cloud lists are read from the declarations the compiler enforces, not maintained by hand. Everything else is a registry that a test holds to those declarations and to the release that first shipped each entry. The spec language is at `0.41`.
 
 ## Deployment targets
 
@@ -432,7 +432,7 @@ A top-level `profile` names a bundle of required controls -- `standard` is the d
 
 ### A declared place for the spans, and an exporter that reaches it
 
-Spec 0.27 gives a document an `observability` block: whether to record spans, what to redact, and whether they belong somewhere other than the process (`export: otlp`, with `endpointEnv` naming the variable that holds the collector address). The `observability/export` gate refuses an `otlp` export beside `trace: false`, and an `enterprise` profile that exports nothing, because an audit trail whose spans stay in the process is not one. Generating with py-fastapi emits `tracing_export_status()` into `app/generated/observability.py`, which the app calls at startup to install an OTLP/HTTP exporter over a batched processor from `aid-runtime-python[otlp]`; nothing is installed on import, so embedding AID does not decide telemetry for you. A target that installs no exporter refuses `export: otlp` rather than accept a destination nothing is sent to.
+Spec 0.27 gives a document an `observability` block: whether to record spans, what to redact, and whether they belong somewhere other than the process (`export: otlp`, with `endpointEnv` naming the variable that holds the collector address). The `observability/export` gate refuses an `otlp` export beside `trace: false`, and an `enterprise` profile that exports nothing, because an audit trail whose spans stay in the process is not one. From spec 0.41, `headersEnv` names the variable holding `key=value,...` request headers (never a value), `signals` selects traces and/or metrics so trace-only backends such as LangSmith and Langfuse receive no `/v1/metrics` posts, and `metricsEndpointEnv`/`metricsHeadersEnv` can give metrics their own destination; `ir/export-signals` and `ir/export-headers-without-otlp` refuse contradictory selections. Generating with py-fastapi emits `start_observability()`, `install_tracing()` and `shutdown_observability()` into `app/generated/observability.py`, which the app calls from its own entrypoint and lifespan to install OTLP/HTTP exporters over batched processors from `aid-runtime-python[otlp]` and flush them at exit; nothing is installed on import, so embedding AID does not decide telemetry for you. A target that installs no exporter refuses `export: otlp` rather than accept a destination nothing is sent to.
 
 - **Turned on by:** `observability`
 - **What exists:** a generator writes it into the tree (`packages/generators/py-fastapi/src/emit/observability.ts`)
@@ -450,7 +450,7 @@ Spec 0.27 gives a document an `observability` block: whether to record spans, wh
 
 ### The series the alarms watch, recorded and exported
 
-Four series -- `agent.cost`, `agent.tokens`, `eval.cost` and `eval.latency.p95` -- are recorded by `aid-runtime-python` and leave by the same opt-in export as the spans: `configure_metrics()` installs an OTLP/HTTP reader and the generated `metrics_export_status()` reports where it went. A run stopped by a guardrail or an exhausted ceiling publishes what it spent before the refusal propagates, and an eval suite publishes one `eval.cost` and one `eval.latency.p95` sample per case per run under the declared eval id, so the series an alarm filters on is the eval the spec declares. An alert over a series the target does not record is refused by `ir/alerts-unproduced` rather than shipped as an alarm that would never fire; ts-vercel records none and refuses all four.
+Four series -- `agent.cost`, `agent.tokens`, `eval.cost` and `eval.latency.p95` -- are recorded by `aid-runtime-python` and leave by the same opt-in export as the spans: `configure_metrics()` installs an OTLP/HTTP reader and the generated `metrics_export_status()` reports where it went. From spec 0.41, `observability.signals` selects which signals export (a trace-only backend uses `[traces]` and sends no `/v1/metrics`), while `metricsEndpointEnv` and `metricsHeadersEnv` override the metrics destination and headers. A run stopped by a guardrail or an exhausted ceiling publishes what it spent before the refusal propagates, and an eval suite publishes one `eval.cost` and one `eval.latency.p95` sample per case per run under the declared eval id, so the series an alarm filters on is the eval the spec declares. An alert over a series the target does not record is refused by `ir/alerts-unproduced` rather than shipped as an alarm that would never fire; ts-vercel records none and refuses all four.
 
 - **Turned on by:** `observability`
 - **What exists:** a generator writes it into the tree (`packages/generators/py-fastapi/src/metrics.ts`)

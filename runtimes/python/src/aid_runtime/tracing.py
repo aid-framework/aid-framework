@@ -11,6 +11,12 @@ process that installed no provider. That is deliberate: a library must not decid
 application's telemetry destination. Installing an exporter is the application's decision
 and happens through :func:`aid_runtime.telemetry.configure_export`, which is what makes the
 spans written here leave the process.
+
+The canonical span set has one root per request or run and children for pipeline steps,
+agents, model calls, tool calls and retrieval. Every span goes through
+:func:`runtime_span`, which keeps the OTel context and the local JSONL sink's ids in
+step -- the JSONL record uses the OTel span's ids when a provider is installed, and
+generates W3C-shaped ids once at the root when none is.
 """
 
 from __future__ import annotations
@@ -21,31 +27,50 @@ from collections.abc import Iterator, Sequence
 from typing import Any, Protocol
 
 from opentelemetry import trace
+from opentelemetry.context import Context
 from opentelemetry.trace import Span, SpanKind, Status, StatusCode
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
-from aid_runtime.local_trace import finish_span, wrap_span
+from aid_runtime.local_trace import current_trace_ids, finish_span, wrap_span
 from aid_runtime.types import TokenUsage
 
 __all__ = [
     "ATTRIBUTES",
     "CONTENT_ENV",
     "GEN_AI_OPERATION_CHAT",
+    "GEN_AI_OPERATION_EXECUTE_TOOL",
+    "GEN_AI_OPERATION_INVOKE_AGENT",
+    "GEN_AI_OPERATION_INVOKE_PIPELINE",
+    "GEN_AI_OPERATION_RETRIEVE",
     "MAX_CONTENT_CHARS",
     "GuardrailEvent",
+    "TracingMiddleware",
     "agent_span",
     "aid_attributes",
     "content_capture_enabled",
     "get_tracer",
     "llm_span",
+    "outgoing_trace_headers",
+    "pipeline_span",
     "record_attributes",
     "record_content",
     "record_cost",
     "record_exception",
     "record_guardrail",
     "record_usage",
+    "retrieval_span",
+    "runtime_span",
+    "server_span",
+    "tool_span",
 ]
 
 GEN_AI_OPERATION_CHAT = "chat"
+GEN_AI_OPERATION_INVOKE_AGENT = "invoke_agent"
+GEN_AI_OPERATION_EXECUTE_TOOL = "execute_tool"
+GEN_AI_OPERATION_RETRIEVE = "retrieve"
+GEN_AI_OPERATION_INVOKE_PIPELINE = "invoke_pipeline"
+
+_TRACE_PARENT_FLAGS_SAMPLED = "01"
 
 #: The GenAI semantic-convention attribute keys this runtime writes.
 ATTRIBUTES: dict[str, str] = {
@@ -58,11 +83,30 @@ ATTRIBUTES: dict[str, str] = {
     "response_finish_reasons": "gen_ai.response.finish_reasons",
     "input_tokens": "gen_ai.usage.input_tokens",
     "output_tokens": "gen_ai.usage.output_tokens",
+    "agent_name": "gen_ai.agent.name",
+    "agent_standard_id": "gen_ai.agent.id",
+    "tool_name": "gen_ai.tool.name",
+    "tool_call_id": "gen_ai.tool.call.id",
+    "input_messages": "gen_ai.input.messages",
+    "output_messages": "gen_ai.output.messages",
+    # HTTP semantic conventions for the server span.
+    "http_method": "http.request.method",
+    "http_route": "http.route",
+    "http_status": "http.response.status_code",
     # Framework-specific, deliberately outside the gen_ai namespace.
     "alias": "aid.model.alias",
     "cost_usd": "aid.cost.usd",
     "attempts": "aid.gateway.attempts",
     "tool_names": "aid.tool.names",
+    "tool_status": "aid.tool.status",
+    "pipeline_id": "aid.pipeline.id",
+    "pipeline_step": "aid.pipeline.step",
+    "pipeline_stop_reason": "aid.pipeline.stop_reason",
+    "pipeline_status": "aid.pipeline.status",
+    "retriever_id": "aid.retriever.id",
+    "retrieval_top_k": "aid.retrieval.top_k",
+    "retrieval_items": "aid.retrieval.items",
+    "retrieval_doc_ids": "aid.retrieval.doc_ids",
     # Agent loop. ``agent_status`` is the run's terminal state, recorded on the
     # agent span so a paused run is distinguishable from a completed one without
     # reading the loop's return value.
@@ -96,6 +140,8 @@ ATTRIBUTES: dict[str, str] = {
     # :func:`record_content` for why the default is off.
     "input_text": "aid.input.text",
     "output_text": "aid.output.text",
+    "content_truncated": "aid.content.truncated",
+    "content_truncated_fields": "aid.content.truncated.fields",
 }
 
 #: The environment variable that opts in to recording prompt and completion text.
@@ -107,10 +153,87 @@ CONTENT_ENV = "AID_TRACE_CONTENT"
 MAX_CONTENT_CHARS = 4000
 
 _TRACER_NAME = "aid_runtime"
+_PROPAGATOR = TraceContextTextMapPropagator()
 
 
 def get_tracer(name: str = _TRACER_NAME) -> trace.Tracer:
     return trace.get_tracer(name)
+
+
+def _current_parent_ids() -> tuple[str, str] | None:
+    """The active OTel span's ``(trace_id, span_id)`` when a real span context exists."""
+    context = trace.get_current_span().get_span_context()
+    if not getattr(context, "is_valid", False):
+        return None
+    return f"{context.trace_id:032x}", f"{context.span_id:016x}"
+
+
+def _parent_context(
+    traceparent: str | None, tracestate: str | None
+) -> tuple[Context | None, tuple[str, str] | None]:
+    """Extract a W3C remote parent, or fall back to the active OTel/local span.
+
+    ``traceparent`` is untrusted request input: extraction failure is ignored, and the
+    span starts from the current context (or as a root) rather than failing the request.
+    """
+    if traceparent:
+        carrier = {"traceparent": traceparent}
+        if tracestate:
+            carrier["tracestate"] = tracestate
+        extracted = _PROPAGATOR.extract(carrier)
+        remote = trace.get_current_span(extracted).get_span_context()
+        if getattr(remote, "is_valid", False):
+            return extracted, (f"{remote.trace_id:032x}", f"{remote.span_id:016x}")
+    return None, _current_parent_ids()
+
+
+@contextlib.contextmanager
+def runtime_span(
+    name: str,
+    *,
+    kind: SpanKind = SpanKind.INTERNAL,
+    attributes: dict[str, Any] | None = None,
+    tracer: trace.Tracer | None = None,
+    traceparent: str | None = None,
+    tracestate: str | None = None,
+    record_exceptions: bool = True,
+) -> Iterator[Span]:
+    """Open a span in both the OTel context and the local JSONL sink.
+
+    The span is active for the body, records an exception exactly once, and gives the local
+    sink the same trace/span ids when a real OTel provider is installed. Without a
+    provider it generates W3C-compatible ids once at the root and inherits them through
+    the context variable, so a nested pipeline, agent and model call share one trace.
+    """
+    active = tracer or get_tracer()
+    initial = dict(attributes or {})
+    parent_context, parent_ids = _parent_context(traceparent, tracestate)
+    options: dict[str, Any] = {
+        "kind": kind,
+        "attributes": initial,
+        # The exception is recorded once, explicitly, below.
+        "record_exception": False,
+        "set_status_on_exception": False,
+    }
+    if parent_context is not None:
+        options["context"] = parent_context
+    with active.start_as_current_span(name, **options) as span:
+        recorded = wrap_span(
+            span,
+            name=name,
+            kind=kind.name,
+            attributes=initial,
+            parent_trace_id=parent_ids[0] if parent_ids is not None else None,
+            parent_span_id=parent_ids[1] if parent_ids is not None else None,
+        )
+        try:
+            yield recorded
+        except BaseException as exc:
+            if record_exceptions:
+                record_exception(recorded, exc)
+            raise
+        finally:
+            finish_span(recorded)
 
 
 @contextlib.contextmanager
@@ -125,7 +248,6 @@ def llm_span(
     tracer: trace.Tracer | None = None,
 ) -> Iterator[Span]:
     """Open a CLIENT span for one model call and close it with an error status."""
-    active = tracer or get_tracer()
     attributes: dict[str, Any] = {
         ATTRIBUTES["system"]: provider,
         ATTRIBUTES["operation"]: operation,
@@ -137,30 +259,13 @@ def llm_span(
         attributes[ATTRIBUTES["request_max_tokens"]] = max_tokens
     if alias is not None:
         attributes[ATTRIBUTES["alias"]] = alias
-
-    with active.start_as_current_span(
+    with runtime_span(
         f"{operation} {model}",
         kind=SpanKind.CLIENT,
         attributes=attributes,
-        # The exception is recorded once, explicitly, from the ``except`` below.
-        # Left at their defaults these would record it a second time and overwrite
-        # the status description with the exception's repr.
-        record_exception=False,
-        set_status_on_exception=False,
+        tracer=tracer,
     ) as span:
-        recorded = wrap_span(
-            span,
-            name=f"{operation} {model}",
-            kind=SpanKind.CLIENT.name,
-            attributes=attributes,
-        )
-        try:
-            yield recorded
-        except BaseException as exc:
-            record_exception(recorded, exc)
-            raise
-        finally:
-            finish_span(recorded)
+        yield span
 
 
 def record_usage(span: Span, usage: TokenUsage) -> None:
@@ -184,6 +289,11 @@ def content_capture_enabled() -> bool:
     return os.environ.get(CONTENT_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _message_parts(text: str, role: str) -> list[dict[str, Any]]:
+    """A standard GenAI message: role plus text part, as an OTLP array value."""
+    return [{"role": role, "parts": [{"type": "text", "content": text}]}]
+
+
 def record_content(span: Span, *, input_text: str | None, output_text: str | None) -> None:
     """Attach the prompt and the completion to a span **only** when asked to.
 
@@ -203,17 +313,35 @@ def record_content(span: Span, *, input_text: str | None, output_text: str | Non
       can only build a case from a run that recorded one.
 
     Empty and whitespace-only text is skipped, so a span that carried nothing does
-    not look like a decided empty answer.
+    not look like a decided empty answer. The pre-0.41 ``aid.input.text`` and
+    ``aid.output.text`` attributes stay for the CLI, while the standard
+    ``gen_ai.input.messages``/``gen_ai.output.messages`` attributes (and the indexed
+    ``gen_ai.prompt.0.*``/``gen_ai.completion.0.*`` pairs) let OTLP backends such as
+    LangSmith display the payload as messages. Truncation is explicit via
+    ``aid.content.truncated`` and ``aid.content.truncated.fields``.
     """
     if not content_capture_enabled():
         return
-    for key, value in (
-        ("input_text", input_text),
-        ("output_text", output_text),
-    ):
+    truncated_fields: list[str] = []
+    fields = (
+        ("input", input_text, "user", "input_text", "input_messages", "prompt"),
+        ("output", output_text, "assistant", "output_text", "output_messages", "completion"),
+    )
+    for field, value, role, text_key, messages_key, legacy in fields:
         if value is None or value.strip() == "":
             continue
-        span.set_attribute(ATTRIBUTES[key], value[:MAX_CONTENT_CHARS])
+        bounded = value[:MAX_CONTENT_CHARS]
+        if len(value) > MAX_CONTENT_CHARS:
+            truncated_fields.append(field)
+        span.set_attribute(ATTRIBUTES[text_key], bounded)
+        span.set_attribute(ATTRIBUTES[messages_key], _message_parts(bounded, role))
+        # LangSmith also maps the indexed legacy attributes explicitly; emitting both
+        # makes the display independent of how a backend interprets message arrays.
+        span.set_attribute(f"gen_ai.{legacy}.0.role", role)
+        span.set_attribute(f"gen_ai.{legacy}.0.content", bounded)
+    if truncated_fields:
+        span.set_attribute(ATTRIBUTES["content_truncated"], True)
+        span.set_attribute(ATTRIBUTES["content_truncated_fields"], truncated_fields)
 
 
 @contextlib.contextmanager
@@ -226,30 +354,181 @@ def agent_span(
     """Open an INTERNAL span for one agent's turn.
 
     INTERNAL, not CLIENT: an agent is not a remote service, and the model calls it
-    makes open their own CLIENT child spans.
+    makes open their own CLIENT child spans. The standard ``gen_ai.operation.name`` and
+    ``gen_ai.agent.*`` attributes sit beside the existing ``aid.agent.*`` keys so
+    OTLP backends recognise the span as an agent invocation.
     """
-    active = tracer or get_tracer()
     attributes = aid_attributes(agent_id=agent_id, agent_engine=engine)
-    with active.start_as_current_span(
+    attributes.update(
+        {
+            ATTRIBUTES["operation"]: GEN_AI_OPERATION_INVOKE_AGENT,
+            ATTRIBUTES["agent_name"]: agent_id,
+            ATTRIBUTES["agent_standard_id"]: agent_id,
+        }
+    )
+    with runtime_span(
         f"invoke_agent {agent_id}",
         kind=SpanKind.INTERNAL,
         attributes=attributes,
-        record_exception=False,
-        set_status_on_exception=False,
+        tracer=tracer,
     ) as span:
-        recorded = wrap_span(
-            span,
-            name=f"invoke_agent {agent_id}",
-            kind=SpanKind.INTERNAL.name,
-            attributes=attributes,
-        )
-        try:
-            yield recorded
-        except BaseException as exc:
-            record_exception(recorded, exc)
-            raise
-        finally:
-            finish_span(recorded)
+        yield span
+
+
+@contextlib.contextmanager
+def pipeline_span(pipeline_id: str, *, tracer: trace.Tracer | None = None) -> Iterator[Span]:
+    """Open the INTERNAL root span for one pipeline run."""
+    attributes = {
+        ATTRIBUTES["operation"]: GEN_AI_OPERATION_INVOKE_PIPELINE,
+        ATTRIBUTES["pipeline_id"]: pipeline_id,
+    }
+    with runtime_span(
+        f"invoke_pipeline {pipeline_id}",
+        kind=SpanKind.INTERNAL,
+        attributes=attributes,
+        tracer=tracer,
+    ) as span:
+        yield span
+
+
+@contextlib.contextmanager
+def tool_span(
+    tool_name: str,
+    *,
+    call_id: str | None = None,
+    tracer: trace.Tracer | None = None,
+) -> Iterator[Span]:
+    """Open a CLIENT span for one tool execution."""
+    attributes: dict[str, Any] = {
+        ATTRIBUTES["operation"]: GEN_AI_OPERATION_EXECUTE_TOOL,
+        ATTRIBUTES["tool_name"]: tool_name,
+    }
+    if call_id is not None:
+        attributes[ATTRIBUTES["tool_call_id"]] = call_id
+    with runtime_span(
+        f"execute_tool {tool_name}",
+        kind=SpanKind.CLIENT,
+        attributes=attributes,
+        tracer=tracer,
+    ) as span:
+        yield span
+
+
+@contextlib.contextmanager
+def retrieval_span(
+    retriever_id: str,
+    *,
+    top_k: int | None = None,
+    tracer: trace.Tracer | None = None,
+) -> Iterator[Span]:
+    """Open a CLIENT span for one retriever call."""
+    attributes: dict[str, Any] = {
+        ATTRIBUTES["operation"]: GEN_AI_OPERATION_RETRIEVE,
+        ATTRIBUTES["retriever_id"]: retriever_id,
+    }
+    if top_k is not None:
+        attributes[ATTRIBUTES["retrieval_top_k"]] = top_k
+    with runtime_span(
+        f"retrieve {retriever_id}",
+        kind=SpanKind.CLIENT,
+        attributes=attributes,
+        tracer=tracer,
+    ) as span:
+        yield span
+
+
+@contextlib.contextmanager
+def server_span(
+    method: str,
+    route: str,
+    *,
+    traceparent: str | None = None,
+    tracestate: str | None = None,
+    tracer: trace.Tracer | None = None,
+) -> Iterator[Span]:
+    """Open the SERVER span for one inbound HTTP request."""
+    attributes = {
+        ATTRIBUTES["http_method"]: method.upper(),
+        ATTRIBUTES["http_route"]: route,
+    }
+    with runtime_span(
+        f"{method.upper()} {route}",
+        kind=SpanKind.SERVER,
+        attributes=attributes,
+        tracer=tracer,
+        traceparent=traceparent,
+        tracestate=tracestate,
+    ) as span:
+        yield span
+
+
+class TracingMiddleware:
+    """ASGI middleware that makes every HTTP request one complete trace.
+
+    The span wraps the whole response, including a streaming body, captures the status
+    from ``http.response.start`` and uses the matched route template when the router
+    provides one. A valid incoming W3C ``traceparent`` becomes the parent so a request
+    through a gateway or another service stays in one trace. It accepts the constructor
+    shape Starlette's ``add_middleware`` passes and has no Starlette import of its own.
+    """
+
+    def __init__(self, app: Any, *, tracer_name: str = _TRACER_NAME) -> None:
+        self.app = app
+        self._tracer_name = tracer_name
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        headers: dict[str, str] = {}
+        for raw_key, raw_value in scope.get("headers", ()):
+            headers[raw_key.decode("latin-1").lower()] = raw_value.decode("latin-1")
+        method = str(scope.get("method", "GET")).upper()
+        fallback_route = str(scope.get("path", "/"))
+        status_holder: dict[str, int | None] = {"status": None}
+
+        async def send_wrapper(message: dict[str, Any]) -> None:
+            if message.get("type") == "http.response.start":
+                status_holder["status"] = int(message.get("status", 0))
+            await send(message)
+
+        with server_span(
+            method,
+            fallback_route,
+            traceparent=headers.get("traceparent"),
+            tracestate=headers.get("tracestate"),
+            tracer=get_tracer(self._tracer_name),
+        ) as span:
+            try:
+                await self.app(scope, receive, send_wrapper)
+            finally:
+                route_object = scope.get("route")
+                matched = getattr(route_object, "path", None)
+                route = matched if isinstance(matched, str) and matched else fallback_route
+                span.set_attribute(ATTRIBUTES["http_route"], route)
+                span.update_name(f"{method} {route}")
+                status = status_holder["status"]
+                if status is not None:
+                    span.set_attribute(ATTRIBUTES["http_status"], status)
+
+
+def outgoing_trace_headers() -> dict[str, str]:
+    """W3C propagation headers for an outbound request made inside an active span.
+
+    Uses the active OpenTelemetry context when one exists and falls back to the local
+    JSONL span stack when no provider is installed, so locally traced calls still carry
+    a ``traceparent``.
+    """
+    carrier: dict[str, str] = {}
+    _PROPAGATOR.inject(carrier)
+    if "traceparent" in carrier:
+        return carrier
+    active = current_trace_ids()
+    if active is None:
+        return carrier
+    span_id, trace_id = active
+    carrier["traceparent"] = f"00-{trace_id}-{span_id}-{_TRACE_PARENT_FLAGS_SAMPLED}"
+    return carrier
 
 
 def record_hitl(

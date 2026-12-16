@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from aid_runtime import telemetry
 from aid_runtime.telemetry import ExportStatus, configure_export, configure_metrics
+from aid_runtime.tracing import TracingMiddleware
 
 
 def generated_capabilities() -> dict[str, Any]:
@@ -54,7 +56,7 @@ def generated_capabilities() -> dict[str, Any]:
         },
         "emitsAgainst": {"structuredOutput": "pydantic", "tracing": "otel-genai"},
         "generator": "@aid-framework/generator-py-fastapi",
-        "irVersion": "0.6.0",
+        "irVersion": "0.7.0",
         "models": {
             "advertised": {"fast": ["Capability.STRUCTURED_OUTPUT", "Capability.TOOL_CALLING"]},
             "unrepresentable": {"fast": []},
@@ -63,6 +65,7 @@ def generated_capabilities() -> dict[str, Any]:
             "endpointEnv": "OTEL_EXPORTER_OTLP_ENDPOINT",
             "export": "none",
             "redact": [],
+            "signals": ["traces", "metrics"],
             "trace": True,
         },
         "placements": [{"id": "api"}],
@@ -74,15 +77,17 @@ def generated_capabilities() -> dict[str, Any]:
 def tracing_export_status(service_name: str) -> ExportStatus:
     """Install the span exporter this document declared, and report what happened. Call it once at
     startup, before serving, from the entrypoint this app owns -- the generator cannot make the call
-    for you because it does not own that file. Nothing here raises: an unset endpoint or an
-    uninstalled exporter comes back as a status whose `detail` names the fix, because telemetry that
-    cannot start must not stop the service from serving.
+    for you because it does not own that file. Nothing here raises: an unset endpoint, unset headers
+    or an uninstalled exporter comes back as a status whose `detail` names the fix, because
+    telemetry that cannot start must not stop the service from serving.
     """
 
     return configure_export(
         service_name=service_name,
         declared="none",
         endpoint_env="OTEL_EXPORTER_OTLP_ENDPOINT",
+        headers_env=None,
+        signals=("traces", "metrics"),
     )
 
 
@@ -90,11 +95,52 @@ def metrics_export_status(service_name: str) -> ExportStatus:
     """Install the metric exporter that publishes the series alarms in this document watch, and
     report what happened. Call it beside `tracing_export_status`: an alarm over a series nothing
     publishes does not fail, it reports no data, which is the one failure mode that looks like
-    health. Nothing here raises, for the same reason nothing in `configure_metrics` does.
+    health. When the document resolves `signals` without `metrics`, this reports `signal-disabled`
+    and installs nothing, so a trace-only vendor is never sent a metrics request. Nothing here
+    raises, for the same reason nothing in `configure_metrics` does.
     """
 
     return configure_metrics(
         service_name=service_name,
         declared="none",
         endpoint_env="OTEL_EXPORTER_OTLP_ENDPOINT",
+        headers_env=None,
+        signals=("traces", "metrics"),
+        metrics_endpoint_env=None,
+        metrics_headers_env=None,
     )
+
+
+def start_observability(service_name: str) -> dict[str, ExportStatus]:
+    """Install the exporters this document declared and report each signal status. Call once at
+    startup, before serving; call `shutdown_observability` from the shutdown lifecycle so buffered
+    spans and metrics are flushed instead of lost. A signal the document excluded reports
+    `signal-disabled` and installs nothing.
+    """
+
+    return {
+        "traces": tracing_export_status(service_name),
+        "metrics": metrics_export_status(service_name),
+    }
+
+
+def install_tracing(app: Any) -> Any:
+    """Attach the HTTP tracing middleware to the FastAPI app so every request is one server span
+    carrying method, route and status, with incoming W3C trace context honoured. Call before
+    serving. Calling it twice leaves one middleware installed.
+    """
+
+    if getattr(app, "_aid_tracing_installed", False):
+        return app
+    app.add_middleware(TracingMiddleware)
+    app._aid_tracing_installed = True
+    return app
+
+
+def shutdown_observability(timeout_ms: int = 5000) -> telemetry.ShutdownStatus:
+    """Flush and close the OTLP providers installed by `start_observability`, bounded by
+    `timeout_ms`. Call from the application shutdown lifecycle; safe to call more than once and when
+    nothing was installed.
+    """
+
+    return telemetry.shutdown_observability(timeout_ms=timeout_ms)
