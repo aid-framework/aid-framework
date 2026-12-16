@@ -52,8 +52,12 @@ function observabilityFor(text: string): string {
  */
 const OTLP_ENV = 'AID_COLLECTOR_ENDPOINT';
 
+function withoutObservability(text: string): string {
+  return text.replace(/^observability:\n(?:(?: {2}| {4}).*\n)*\n?/m, '');
+}
+
 function exportedSpecText(): string {
-  return exampleSpecText()
+  return withoutObservability(exampleSpecText())
     .replace('specVersion: "0.2"', 'specVersion: "0.27"')
     .replace(
       'project:',
@@ -79,7 +83,7 @@ function callArguments(source: string): string {
 
 describe('the exporter declaration', () => {
   it('says the document exports nothing when it declares nothing, rather than defaulting to otlp', () => {
-    const source = observabilityFor(exampleSpecText());
+    const source = observabilityFor(withoutObservability(exampleSpecText()));
 
     // The example predates the section entirely. Treating an absent `export` as `otlp`
     // would make every document written before 0.27 start shipping spans to a collector
@@ -89,7 +93,7 @@ describe('the exporter declaration', () => {
   });
 
   it('reports the default endpoint variable when the document names none', () => {
-    const source = observabilityFor(exampleSpecText());
+    const source = observabilityFor(withoutObservability(exampleSpecText()));
 
     // Only reachable with `export` not `otlp`, since the schema requires the two together.
     // Naming it anyway keeps one signature for every generated app, so a document that

@@ -118,6 +118,52 @@ export const CONTENT_ENV = 'AID_TRACE_CONTENT';
 /** Longest payload fragment one span records. */
 export const MAX_CONTENT_CHARS = 4000;
 
+/** The content policies spec 0.41+ may declare. There is no raw mode. */
+export const CONTENT_MODES = ['none', 'redacted'] as const;
+
+export type ContentPolicy = (typeof CONTENT_MODES)[number];
+
+/** Compatibility default and hard cap for `observability.contentMaxChars`. */
+export const DEFAULT_CONTENT_MAX_CHARS = MAX_CONTENT_CHARS;
+export const MAX_CONTENT_MAX_CHARS = 64000;
+
+// `null` preserves pre-0.41 environment behavior (AID_TRACE_CONTENT); a declared policy
+// is authoritative and the environment cannot widen it.
+let contentPolicy: ContentPolicy | null = null;
+let contentLimit = MAX_CONTENT_CHARS;
+
+export interface ContentPolicyOptions {
+  readonly content?: ContentPolicy | null;
+  readonly maxChars?: number | null;
+}
+
+/**
+ * Apply the document's `observability.content` policy to every capture path.
+ *
+ * `content: null` restores the pre-0.41 environment switch. A declared `none` or
+ * `redacted` is authoritative: `AID_TRACE_CONTENT` cannot widen a metadata-only document,
+ * and a redacted document does not need the switch. `maxChars` is bounded by
+ * `MAX_CONTENT_MAX_CHARS`.
+ */
+export function configureContentPolicy(options: ContentPolicyOptions = {}): void {
+  const content = options.content ?? null;
+  if (content !== null && !(CONTENT_MODES as readonly string[]).includes(content)) {
+    throw new Error(`observability.content must be one of ${CONTENT_MODES.join(', ')}`);
+  }
+  let limit = content === 'redacted' ? DEFAULT_CONTENT_MAX_CHARS : MAX_CONTENT_CHARS;
+  if (options.maxChars !== undefined && options.maxChars !== null) {
+    const maxChars = options.maxChars;
+    if (!Number.isInteger(maxChars) || maxChars < 1 || maxChars > MAX_CONTENT_MAX_CHARS) {
+      throw new Error(
+        `observability.contentMaxChars must be an integer between 1 and ${MAX_CONTENT_MAX_CHARS}`,
+      );
+    }
+    limit = maxChars;
+  }
+  contentPolicy = content;
+  contentLimit = limit;
+}
+
 /** The default tracer name, matching the reference runtime. */
 export const DEFAULT_TRACER_NAME = 'aid_runtime';
 
@@ -624,6 +670,8 @@ export function aidAttributes(values: Readonly<Record<string, string | number | 
 
 /** Whether payload capture is requested by the legacy environment switch. */
 export function contentCaptureEnabled(): boolean {
+  if (contentPolicy === 'none') return false;
+  if (contentPolicy === 'redacted') return true;
   return ['1', 'true', 'yes', 'on'].includes((process.env[CONTENT_ENV] ?? '').trim().toLowerCase());
 }
 
@@ -643,6 +691,7 @@ export function recordContent(
   content: { readonly inputText?: string; readonly outputText?: string },
 ): void {
   if (!contentCaptureEnabled()) return;
+  const limit = contentLimit;
   const truncatedFields: string[] = [];
   const fields = [
     ['input', content.inputText, 'user', ATTRIBUTES.inputText, ATTRIBUTES.inputMessages, 'prompt'],
@@ -657,8 +706,8 @@ export function recordContent(
   ] as const;
   for (const [field, value, role, textKey, messagesKey, legacy] of fields) {
     if (value === undefined || value.trim() === '') continue;
-    const bounded = value.slice(0, MAX_CONTENT_CHARS);
-    if (value.length > MAX_CONTENT_CHARS) truncatedFields.push(field);
+    const bounded = value.slice(0, limit);
+    if (value.length > limit) truncatedFields.push(field);
     span.setAttribute(textKey, bounded);
     span.setAttribute(messagesKey, messageParts(bounded, role) as unknown as SpanAttributeValue);
     span.setAttribute(`gen_ai.${legacy}.0.role`, role);

@@ -103,7 +103,7 @@ describe('a withheld field reaches the request that records it', () => {
 describe('an agent document with a tool honours the withheld field', () => {
   it('accepts a declared set and carries it into the agent document', () => {
     const agents = source(
-      `${AGENT_SPEC}\nobservability:\n  redact: [email]\n`,
+      AGENT_SPEC.replace('observability:\n', 'observability:\n  redact: [email]\n'),
       'app/generated/agents.py',
     );
 

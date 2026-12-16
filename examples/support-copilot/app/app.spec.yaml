@@ -1,4 +1,4 @@
-specVersion: "0.32"
+specVersion: "0.41"
 
 # The example app: the smallest spec that still exercises every contract the
 # py-fastapi target emits -- a model gateway with a pinned model and a fallback, a
@@ -7,6 +7,15 @@ specVersion: "0.32"
 # entry point, an input guardrail, a streaming deployment, an eval that gates on a
 # statistical threshold, and an agent route with a memory tier, a confirmation step and
 # the resume route those imply.
+
+observability:
+  trace: true
+  # Redacted payload capture is explicit; the runtime bounds each field and marks
+  # truncation, and the environment variable cannot widen this declaration.
+  content: redacted
+  archive:
+    kind: filesystem
+    uriEnv: AID_TRACE_ARCHIVE_URI
 
 project:
   name: support-copilot
@@ -672,3 +681,10 @@ deployments:
     # the pipeline's composite steps generatable; the smallest declared value wins.
     concurrency: 4
     secrets: [OPENAI_API_KEY]
+    # Who verifies the caller before a paused checkpoint can be resumed. Any component
+    # other than `aid` names the operator's gateway; the app keeps its anonymous principal
+    # until that gateway sets it.
+    identity:
+      kind: oidc
+      issuer: https://idp.example.com
+      verifiedBy: api-gateway

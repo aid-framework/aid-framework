@@ -85,6 +85,8 @@ export type PlanProblemCode =
   | 'eval-dataset-unsupported'
   | 'streaming-unsupported'
   | 'unsupported-redact'
+  | 'observability-archive-unsupported'
+  | 'observability-archive-managed-unsupported'
   | 'deployment-unsupported';
 
 export interface PlanProblem {
@@ -287,9 +289,34 @@ export function checkObservability(ir: IR): PlanProblem[] {
   // prompt variables; an agent binds them from named tool-call arguments. A document
   // that runs an agent with no declared tool has no structured record whose keys could
   // match, so refusing it keeps the declaration from being emitted unkept.
+  const problems: PlanProblem[] = [];
+  const archive = ir.observability?.archive;
+  if (archive !== undefined) {
+    if (archive.managed === true) {
+      problems.push(
+        problem(
+          'observability-archive-managed-unsupported',
+          'observability.archive.managed',
+          `the ts-vercel target cannot provision and grant a managed ${archive.kind} archive ` +
+            'bucket, and it emits no archive wiring in this version. Drop ' +
+            'observability.archive.managed and the archive block, or generate with a target ' +
+            'that supports the destination',
+        ),
+      );
+    }
+    problems.push(
+      problem(
+        'observability-archive-unsupported',
+        'observability.archive',
+        `the ts-vercel target emits no archive wiring in this version, so it cannot honour ` +
+          `an archive of kind '${archive.kind}'. Remove observability.archive, or generate ` +
+          'with a target that declares trace-archive',
+      ),
+    );
+  }
   const redact = ir.observability?.redact ?? [];
-  if (redact.length === 0 || ir.agents.length === 0 || ir.tools.length > 0) return [];
-  return [
+  if (redact.length === 0 || ir.agents.length === 0 || ir.tools.length > 0) return problems;
+  problems.push(
     problem(
       'unsupported-redact',
       'observability.redact',
@@ -300,7 +327,8 @@ export function checkObservability(ir: IR): PlanProblem[] {
         'remove the declaration, or serve the same work through a pipeline, whose recorded ' +
         'prompt is redacted',
     ),
-  ];
+  );
+  return problems;
 }
 
 export function checkRuntime(ir: IR): PlanProblem[] {

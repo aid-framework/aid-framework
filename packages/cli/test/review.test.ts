@@ -36,9 +36,15 @@ describe('aid review', () => {
     expect(run.code).toBe(0);
     expect(run.stdout).toContain('the build verified');
     expect(run.stdout).toContain('the build did not verify');
-    // The example declares one thing and one thing only: a secret name. A pack that listed
-    // it under "verified" would be the exact lie this command exists to prevent.
+    // The example declares two things the build cannot verify: a secret name and the IdP
+    // issuer its gateway checks. A pack that listed either under "verified" would be the
+    // exact lie this command exists to prevent.
     expect(packOf(made).unverified).toEqual([
+      {
+        control: 'identity issuer',
+        declared: 'https://idp.example.com',
+        path: 'deployments.api.identity.issuer',
+      },
       {
         control: 'secret references',
         declared: 'OPENAI_API_KEY',

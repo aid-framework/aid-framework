@@ -155,9 +155,21 @@ export function exampleSpecText(): string {
  * version while believing it tested an old one.
  */
 export function exampleSpecTextAt(version: SpecVersion): string {
-  const text = exampleSpecText().replace(/^specVersion: "[^"]*"$/m, `specVersion: "${version}"`);
+  let text = exampleSpecText().replace(/^specVersion: "[^"]*"$/m, `specVersion: "${version}"`);
   if (!text.includes(`specVersion: "${version}"`)) {
     throw new Error(`the example does not declare a replaceable specVersion for ${version}`);
+  }
+  if (!specVersionAtLeast(version, '0.41')) {
+    // The observability block declares 0.41-only content and archive fields; an older
+    // version could not have carried it, so drop it the same way older sections are.
+    text = text.replace(/^observability:\n(?:(?: {2}| {4}).*\n)*\n?/m, '');
+  }
+  if (!specVersionAtLeast(version, '0.26')) {
+    // Deployment identity is a 0.26 field, and the example now declares one so a 0.41
+    // pause-capable agent satisfies the resume owner-binding gate.
+    text = text.replace(/^ {4}identity:\n(?: {6}.*\n)+/m, '');
+  } else if (!specVersionAtLeast(version, '0.33')) {
+    text = text.replace(/^ {6}verifiedBy:.*\n/m, '');
   }
   let lines = text.split('\n');
   if (!specVersionAtLeast(version, RUN_STATE_MIN_VERSION)) {

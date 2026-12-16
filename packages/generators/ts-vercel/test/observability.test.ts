@@ -184,3 +184,60 @@ describe('the generated route lifecycle', () => {
     expect(route).not.toContain('toEventStream');
   });
 });
+
+describe('content policy and archive refusals (spec 0.41)', () => {
+  it('wires a declared content policy into the generated startup helper and report', () => {
+    const ir = irForSpecText(
+      exportedSpecText({
+        version: '0.41',
+        lines: ['  content: redacted', '  contentMaxChars: 16000'],
+      }),
+    );
+    const helper = emitted(ir, '/generated/observability.ts') ?? '';
+    expect(helper).toContain("content: 'redacted'");
+    expect(helper).toContain('contentMaxChars: 16000');
+    expect(helper).toContain("configureContentPolicy({ content: 'redacted', maxChars: 16000 });");
+  });
+
+  it('keeps the legacy environment switch when content is omitted', () => {
+    const helper = emitted(irForSpecText(exampleSpecText()), '/generated/observability.ts') ?? '';
+    expect(helper).toContain('content: null');
+    expect(helper).toContain('configureContentPolicy({ content: null });');
+    expect(helper).toContain('configureContentPolicy');
+  });
+
+  it('refuses an archive declaration because ts-vercel emits no archive wiring', () => {
+    const base = example().ir;
+    const ir: IR = {
+      ...base,
+      observability: {
+        ...base.observability,
+        archive: { kind: 'filesystem', uriEnv: 'AID_TRACE_ARCHIVE_URI', sampleRate: 1 },
+      },
+    };
+    const problems = checkObservability(ir);
+    expect(problems.map((entry) => entry.code)).toContain('observability-archive-unsupported');
+    expect(
+      problems.find((entry) => entry.code === 'observability-archive-unsupported')?.message,
+    ).toContain('emits no archive wiring');
+  });
+
+  it('reports both archive and managed refusals for a managed archive', () => {
+    const base = example().ir;
+    const ir: IR = {
+      ...base,
+      observability: {
+        ...base.observability,
+        archive: {
+          kind: 's3',
+          uriEnv: 'AID_TRACE_ARCHIVE_URI',
+          sampleRate: 1,
+          managed: true,
+        },
+      },
+    };
+    const codes = checkObservability(ir).map((entry) => entry.code);
+    expect(codes).toContain('observability-archive-unsupported');
+    expect(codes).toContain('observability-archive-managed-unsupported');
+  });
+});

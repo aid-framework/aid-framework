@@ -56,7 +56,18 @@ aid trace export --dataset refunds --from ./traces --out app/evals/refunds.json
 One run is one case: the prompt the run was first given, the answer it last produced, and
 the calls, cost, wall time, model and tools beside it. `--filter agent=<id>` keeps only the
 runs whose agent span names that agent, which is how a dataset for one agent is taken out of
-a sink that holds several.
+a sink that holds several. `--since`/`--until`, `--sample`/`--seed` and `--limit` bound the
+selection of complete runs; a case whose captured prompt or answer was shortened by
+`contentMaxChars` is refused unless `--allow-truncated` is passed, in which case it carries
+the `truncated` tag so nobody mistakes a partial prompt for an eval case.
+
+Production traces do not have to be collected by hand. Spec `0.41` can declare an evaluation
+archive (`observability.archive`) that commits checksummed gzip segments to a durable mounted
+volume, and `aid trace pull --from <archive> --to artifacts/deployment` copies a bounded
+window locally with checksum verification and resume. Export reads that flat local directory
+with no cloud credentials, and sampling means `aid cost` over an archive is an estimate
+rather than a full ledger; the [trace archive walkthrough](../walkthroughs/trace-archive.md)
+covers the declaration, layout, flags and boundaries.
 
 Every case is tagged `unreviewed`, because `expected` is what the run happened to output.
 That is a record of behaviour, not a judgement about a good answer, so an `exact` metric
@@ -70,7 +81,9 @@ operative:
 
 Under `profile: enterprise` the export itself refuses a document whose withheld set is
 empty. A deployment that has said nothing about what may leave it has no policy for the
-command to apply, so exporting its text would be an assumption rather than a policy.
+command to apply, so exporting its text would be an assumption rather than a policy. The
+withheld set is `observability.redact` alone, the fields the runtime actually replaces in
+recorded model-call text; feedback PII governs a different payload and is not proof.
 
 ## 3. Curate, then version the dataset
 

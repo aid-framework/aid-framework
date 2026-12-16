@@ -144,10 +144,10 @@ describe('buildSystemGraph', () => {
 
   it('is the fixed set of zones, including the ones this spec leaves empty', () => {
     expect(system.zones.map((zone) => zone.zone)).toEqual(SYSTEM_ZONES.map((zone) => zone.id));
-    // The example is `profile: standard`: it declares no identity integration, so the
-    // Identity column is present and empty rather than absent. Two customers' pictures
-    // compare column by column only if the columns do not move.
-    expect(system.zones.find((zone) => zone.zone === 'identity')?.count).toBe(0);
+    // The example is `profile: standard` and declares an identity issuer, so the Identity
+    // column is present with its node; a spec with no identity keeps the column and draws
+    // it empty rather than moving the columns for the next customer.
+    expect(system.zones.find((zone) => zone.zone === 'identity')?.count).toBeGreaterThan(0);
     for (const zone of system.zones) {
       const drawn = system.nodes.filter((node) => node.zone === zone.zone);
       expect(drawn.length).toBe(zone.count);

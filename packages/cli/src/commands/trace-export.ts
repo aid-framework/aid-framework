@@ -61,7 +61,7 @@ import { group, outcome } from '../output.js';
 import { lowerSpec, readSpec } from '../pipeline.js';
 import { DEFAULT_SPEC_PATH } from '../targets.js';
 import type { TraceRun, TraceSpan } from '../trace.js';
-import { ATTRIBUTES, runsOf } from '../trace.js';
+import { ATTRIBUTES, parseSince, runsOf, sampleTrace } from '../trace.js';
 import { displayPath, readTraceDir, resolveTraceDir, TRACE_DIR_ENV } from '../trace-dir.js';
 
 export interface TraceExportOptions {
@@ -79,6 +79,18 @@ export interface TraceExportOptions {
   readonly out: string | undefined;
   /** Replace an existing file instead of refusing. */
   readonly force: boolean;
+  /** Include runs whose span timestamps overlap this instant. */
+  readonly since: string | undefined;
+  /** Include runs whose span timestamps overlap up to this instant. */
+  readonly until: string | undefined;
+  /** Deterministic trace-id sampling rate in (0, 1]; default 1. */
+  readonly sample: string | undefined;
+  /** Seed mixed into the sampling hash. */
+  readonly seed: string | undefined;
+  /** Maximum cases after filtering, newest first. */
+  readonly limit: string | undefined;
+  /** Permit cases whose captured input/output was truncated, tagged `truncated`. */
+  readonly allowTruncated: boolean;
 }
 
 /** One case, in the shape `Dataset`/`EvalCase` validate. */
@@ -98,6 +110,14 @@ function textOf(span: TraceSpan, name: keyof typeof ATTRIBUTES): string | undefi
 
 function isClient(span: TraceSpan): boolean {
   return span.kind === 'CLIENT';
+}
+
+/** Whether captured input/output on this span was shortened by `contentMaxChars`. */
+function isTruncated(span: TraceSpan): boolean {
+  const attributes = span.attributes ?? {};
+  if (attributes['aid.content.truncated'] === true) return true;
+  const fields = attributes['aid.content.truncated.fields'];
+  return Array.isArray(fields) && fields.length > 0;
 }
 
 /**
@@ -124,15 +144,19 @@ function agentOf(run: TraceRun): string | undefined {
  */
 function caseOf(
   run: TraceRun,
-): { readonly case: ExportedCase } | { readonly missing: 'input' | 'expected' } {
+):
+  | { readonly case: ExportedCase; readonly truncated: boolean }
+  | { readonly missing: 'input' | 'expected' } {
   const paying = run.spans.filter(isClient);
 
   let prompt: string | undefined;
+  let promptSpan: TraceSpan | undefined;
   let model: string | undefined;
   let toolNames: string | undefined;
   for (const span of paying) {
     prompt = textOf(span, 'inputText');
     if (prompt === undefined) continue;
+    promptSpan = span;
     model = textOf(span, 'responseModel') ?? textOf(span, 'requestModel');
     toolNames = textOf(span, 'toolNames');
     break;
@@ -142,13 +166,20 @@ function caseOf(
   // The answer the run ended with. Searched from the end so a failed final step, which
   // recorded no output, does not hide the answer an earlier step did produce.
   let expected: string | undefined;
+  let outputSpan: TraceSpan | undefined;
   for (const span of [...paying].reverse()) {
     expected = textOf(span, 'outputText');
-    if (expected !== undefined) break;
+    if (expected !== undefined) {
+      outputSpan = span;
+      break;
+    }
   }
   if (expected === undefined) return { missing: 'expected' };
 
   const agent = agentOf(run);
+  const truncated =
+    (promptSpan !== undefined && isTruncated(promptSpan)) ||
+    (outputSpan !== undefined && isTruncated(outputSpan));
 
   return {
     case: {
@@ -168,9 +199,11 @@ function caseOf(
         trace_id: run.traceId,
       },
       // `unreviewed` is the point: nobody has looked at this case, so nothing should
-      // treat it as a judgement about what a good answer is.
+      // treat it as a judgement about what a good answer is. `truncated` is added when a
+      // bound shortened the captured prompt/answer and the caller allowed it.
       tags: ['trace-export', 'unreviewed'],
     },
+    truncated,
   };
 }
 
@@ -223,11 +256,10 @@ function datasetJson(name: string, version: string, cases: readonly ExportedCase
 /**
  * What the spec says about exporting recorded text.
  *
- * `withheld` is every field the document forbids in a written record: the trace redaction
- * set, which the security gate has already refused if it is looser than the fields the IR
- * marks sensitive, plus the feedback intake's own PII set, which governs the same payloads
- * when they are stored rather than traced. The runtime applies both when it records, so an
- * empty set means the document withholds nothing and an export may write what it captured.
+ * `withheld` is every field the runtime actually replaces in the copy it records: the
+ * trace redaction set (`observability.redact`). `feedback.redact` governs feedback
+ * payloads, not model-call text, so it is deliberately excluded: accepting it as proof
+ * would report a field as withheld when nothing removed it from a trace.
  */
 interface ExportPolicy {
   readonly specPath: string;
@@ -281,14 +313,13 @@ function exportPolicy(context: CliContext, specPath: string): PolicyRead {
     };
   }
 
-  // `observability.redact` and `observability.feedback.redact` are both withheld from the
-  // copy this command writes, because naming more fields can only remove more values.
+  // Only `observability.redact` is applied to model-call text at capture; report exactly
+  // that set so the summary cannot claim a field was withheld when it was not.
   const observabilityRedact = [...lowered.ir.observability.redact].sort();
-  const feedbackRedact = lowered.ir.observability.feedback?.redact ?? [];
   const policy: ExportPolicy = {
     specPath,
     profile: lowered.ir.profile,
-    withheld: [...new Set([...observabilityRedact, ...feedbackRedact])].sort(),
+    withheld: observabilityRedact,
   };
 
   // A document that runs an agent records a transcript, and the runner withholds
@@ -345,6 +376,21 @@ function refusal(
   });
 }
 
+/** Whether any part of a run's wall time falls inside the inclusive window. */
+function runOverlapsWindow(
+  run: TraceRun,
+  since: string | undefined,
+  until: string | undefined,
+): boolean {
+  if (since === undefined && until === undefined) return true;
+  const start = Date.parse(run.startedAt);
+  if (!Number.isFinite(start)) return false;
+  const end = start + Math.max(0, Number.isFinite(run.durationMs) ? run.durationMs : 0);
+  if (since !== undefined && end < Date.parse(since)) return false;
+  if (until !== undefined && start > Date.parse(until)) return false;
+  return true;
+}
+
 export function traceExport(context: CliContext, options: TraceExportOptions): CommandOutcome {
   const command = 'trace export';
 
@@ -378,6 +424,74 @@ export function traceExport(context: CliContext, options: TraceExportOptions): C
   const version = options.version?.trim() ?? '';
   const resolvedVersion = version === '' ? '1' : version;
 
+  let since: string | undefined;
+  let until: string | undefined;
+  for (const [flag, raw] of [
+    ['--since', options.since],
+    ['--until', options.until],
+  ] as const) {
+    if (raw === undefined) continue;
+    const parsed = parseSince(raw);
+    if (parsed === undefined) {
+      return refusal(
+        CLI_DIAGNOSTIC_CODES.traceSinceInvalid,
+        `${flag} ${raw} is not a date this command understands.`,
+        'Use YYYY-MM-DD (UTC midnight), or an ISO 8601 instant with an explicit Z or offset.',
+        `aid: ${flag} ${raw} is not a valid date.\n`,
+        EXIT_USAGE,
+      );
+    }
+    if (flag === '--since') since = parsed;
+    else until = parsed;
+  }
+  if (since !== undefined && until !== undefined && since > until) {
+    return refusal(
+      CLI_DIAGNOSTIC_CODES.traceSinceInvalid,
+      `--since ${since} is after --until ${until}: the window contains no instants.`,
+      'Pass --since at or before --until, or omit one bound.',
+      'aid: --since is after --until.\n',
+      EXIT_USAGE,
+    );
+  }
+
+  let sampleRate = 1;
+  if (options.sample !== undefined) {
+    const raw = options.sample.trim();
+    const parsed = Number(raw);
+    if (
+      !/^[+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw) ||
+      !Number.isFinite(parsed) ||
+      parsed <= 0 ||
+      parsed > 1
+    ) {
+      return refusal(
+        CLI_DIAGNOSTIC_CODES.traceExportSampleInvalid,
+        `--sample ${options.sample} is not a sampling rate in (0, 1].`,
+        'Pass --sample <rate> with 0 < rate <= 1, for example --sample 0.1. The default 1 exports every run.',
+        `aid: --sample ${options.sample} must be greater than 0 and at most 1.\n`,
+        EXIT_USAGE,
+      );
+    }
+    sampleRate = parsed;
+  }
+  const seed = options.seed?.trim() === '' ? undefined : options.seed;
+
+  let limit: number | undefined;
+  if (options.limit !== undefined) {
+    const raw = options.limit.trim();
+    const parsed = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(parsed) || parsed <= 0) {
+      return refusal(
+        CLI_DIAGNOSTIC_CODES.traceExportLimitInvalid,
+        `--limit ${options.limit} is not a positive whole number.`,
+        'Pass --limit <n> with n >= 1 to cap the newest cases. Omit --limit to export every case.',
+        `aid: --limit ${options.limit} must be a positive integer.\n`,
+        EXIT_USAGE,
+      );
+    }
+    limit = parsed;
+  }
+
   const specPath = options.spec ?? DEFAULT_SPEC_PATH;
   const policy = exportPolicy(context, specPath);
   if (!policy.ok) return policy.outcome;
@@ -387,7 +501,7 @@ export function traceExport(context: CliContext, options: TraceExportOptions): C
   const shown = resolved.shown;
 
   const diagnostics: CliDiagnostic[] = [];
-  const { files, spans, skipped, unreadable } = readTraceDir(resolved.absolute);
+  const { files, spans, skipped, unreadable, unverified } = readTraceDir(resolved.absolute);
 
   if (unreadable > 0) {
     diagnostics.push(
@@ -407,6 +521,15 @@ export function traceExport(context: CliContext, options: TraceExportOptions): C
       }),
     );
   }
+  if (unverified.length > 0) {
+    diagnostics.push(
+      cliWarning({
+        code: CLI_DIAGNOSTIC_CODES.traceArchiveUnverified,
+        message: `${unverified.length} legacy trace file(s) in "${shown}" have no archive manifest and were read without checksum verification.`,
+        hint: 'Archive segments pulled with `aid trace pull` carry manifests; legacy flat JSONL files remain readable but are not checksum-verified.',
+      }),
+    );
+  }
   if (files.length === 0) {
     diagnostics.push(
       cliWarning({
@@ -418,10 +541,10 @@ export function traceExport(context: CliContext, options: TraceExportOptions): C
   }
 
   const allRuns = runsOf(spans);
-  const selected =
+  const agentRuns =
     agentFilter === undefined ? allRuns : allRuns.filter((run) => agentOf(run) === agentFilter);
 
-  if (agentFilter !== undefined && allRuns.length > 0 && selected.length === 0) {
+  if (agentFilter !== undefined && allRuns.length > 0 && agentRuns.length === 0) {
     return refusal(
       CLI_DIAGNOSTIC_CODES.traceExportFilterNoMatch,
       `no run in "${shown}" belongs to agent "${agentFilter}".`,
@@ -431,34 +554,82 @@ export function traceExport(context: CliContext, options: TraceExportOptions): C
     );
   }
 
-  const cases: ExportedCase[] = [];
+  const windowRuns = agentRuns.filter((run) => runOverlapsWindow(run, since, until));
+  const sampledRuns =
+    sampleRate === 1 && seed === undefined
+      ? windowRuns
+      : windowRuns.filter((run) => sampleTrace(run.traceId, sampleRate, seed));
+  const skippedCount = allRuns.length - sampledRuns.length;
+
+  // runsOf already returns newest first with a deterministic id tie-break, so case
+  // extraction preserves that order before `--limit` keeps the newest cases.
+  const built: { readonly item: ExportedCase; readonly truncated: boolean }[] = [];
   let withoutInput = 0;
   let withoutExpected = 0;
-  for (const run of selected) {
+  for (const run of sampledRuns) {
     const result = caseOf(run);
-    if ('case' in result) cases.push(result.case);
+    if ('case' in result) built.push({ item: result.case, truncated: result.truncated });
     else if (result.missing === 'input') withoutInput += 1;
     else withoutExpected += 1;
   }
 
-  if (cases.length === 0) {
+  const limited = limit === undefined ? built : built.slice(0, limit);
+  const limitedOut = built.length - limited.length;
+  const truncatedCount = limited.filter((entry) => entry.truncated).length;
+
+  if (limited.length === 0) {
     // The common case, and the one worth its own words: the runs exist and cost money,
-    // but nobody asked the sink to keep the text.
-    const payloads = selected.some((run) => run.spans.some(isClient));
+    // but nobody asked the sink to keep the text. A filter that left no runs gets the
+    // same refusal with its own wording so an empty window is not read as missing payloads.
+    const payloads = sampledRuns.some((run) => run.spans.some(isClient));
+    const filtered =
+      agentFilter !== undefined ||
+      since !== undefined ||
+      until !== undefined ||
+      sampleRate < 1 ||
+      seed !== undefined;
     return refusal(
       CLI_DIAGNOSTIC_CODES.traceExportNoCases,
-      selected.length === 0
-        ? `"${shown}" has no runs to export: ${group(files.length)} trace file(s), ${group(spans.length)} span(s), none of them a run.`
-        : `none of the ${group(selected.length)} run(s) in "${shown}" can become a case: ${group(withoutInput)} recorded no prompt text, ${group(withoutExpected)} no answer text.`,
+      sampledRuns.length === 0
+        ? filtered
+          ? `no run in "${shown}" matched the selection: ${group(allRuns.length)} run(s) read, ${group(skippedCount)} filtered out.`
+          : `"${shown}" has no runs to export: ${group(files.length)} trace file(s), ${group(spans.length)} span(s), none of them a run.`
+        : `none of the ${group(sampledRuns.length)} run(s) in "${shown}" can become a case: ${group(withoutInput)} recorded no prompt text, ${group(withoutExpected)} no answer text.`,
       payloads
         ? `Re-run the application with AID_TRACE_CONTENT=1 (and ${TRACE_DIR_ENV} pointing at this directory) so the sink records prompts and completions, then export again.`
-        : `The spans in "${shown}" carry no model calls. Point --from at the directory ${TRACE_DIR_ENV} names, and check that the application ran.`,
-      selected.length === 0
+        : sampledRuns.length === 0 && filtered
+          ? 'Widen --since/--until, raise --sample, remove --filter, or point --from at a directory with newer traces.'
+          : `The spans in "${shown}" carry no model calls. Point --from at the directory ${TRACE_DIR_ENV} names, and check that the application ran.`,
+      sampledRuns.length === 0
         ? `aid: no runs in "${shown}" to export.\n`
         : `aid: no run in "${shown}" can become a case.\n`,
       EXIT_USAGE,
     );
   }
+
+  if (truncatedCount > 0 && !options.allowTruncated) {
+    return refusal(
+      CLI_DIAGNOSTIC_CODES.traceExportTruncated,
+      `${group(truncatedCount)} selected case(s) have captured input or output shortened by contentMaxChars, and a partial prompt or answer must not become an eval case silently.`,
+      'Pass --allow-truncated to export them tagged "truncated" with a warning, raise observability.contentMaxChars and re-run to capture the full text, or narrow --limit/--sample to other traces.',
+      `aid: ${group(truncatedCount)} case(s) were truncated; nothing was exported. Pass --allow-truncated to permit them.\n`,
+      EXIT_USAGE,
+    );
+  }
+
+  if (truncatedCount > 0) {
+    diagnostics.push(
+      cliWarning({
+        code: CLI_DIAGNOSTIC_CODES.traceExportTruncated,
+        message: `${group(truncatedCount)} exported case(s) have captured input or output shortened by contentMaxChars and are tagged "truncated".`,
+        hint: 'Curate or re-capture them before treating them as full answers; raise observability.contentMaxChars to avoid truncation.',
+      }),
+    );
+  }
+
+  const cases: ExportedCase[] = limited.map((entry) =>
+    entry.truncated ? { ...entry.item, tags: [...entry.item.tags, 'truncated'] } : entry.item,
+  );
 
   // Chronological, then by id, so two exports of the same spans produce the same bytes.
   cases.sort((left, right) => {
@@ -517,12 +688,20 @@ export function traceExport(context: CliContext, options: TraceExportOptions): C
       dir: shown,
       files: files.length,
       spans: spans.length,
-      runs: selected.length,
+      runs: sampledRuns.length,
       dataset: name,
       version: resolvedVersion,
       path: targetShown,
       cases: cases.length,
+      selected: cases.length,
+      skipped: skippedCount,
+      limitedOut,
+      truncated: truncatedCount,
       leftOut: withoutInput + withoutExpected,
+      window: { since: since ?? null, until: until ?? null },
+      sampleRate,
+      seed: seed ?? null,
+      limit: limit ?? null,
       spec: specPath,
       profile: policy.policy.profile,
       withheld: policy.policy.withheld,
@@ -530,10 +709,12 @@ export function traceExport(context: CliContext, options: TraceExportOptions): C
     diagnostics,
     text: [
       `dataset: ${name}@${resolvedVersion}`,
-      `cases: ${group(cases.length)} from ${group(selected.length)} run(s)  ${targetShown}`,
+      `cases: ${group(cases.length)} from ${group(sampledRuns.length)} run(s)  ${targetShown}`,
+      `selection: ${group(cases.length)} selected, ${group(skippedCount)} skipped; window ${since ?? '-'}..${until ?? '-'}; sample ${sampleRate}${seed === undefined ? '' : ` seed ${seed}`}${limit === undefined ? '' : `; limit ${limit}`}${truncatedCount === 0 ? '' : `; truncated ${group(truncatedCount)}`}`,
       ...(withoutInput + withoutExpected === 0
         ? []
         : [`left out: ${group(withoutInput + withoutExpected)} run(s) with no exportable payload`]),
+      ...(limitedOut === 0 ? [] : [`limit: ${group(limitedOut)} older case(s) left out`]),
       `policy: ${policy.policy.profile}, ${
         policy.policy.withheld.length === 0
           ? `${specPath} withholds no field from a trace`

@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from aid_runtime import telemetry
+from aid_runtime import archive, telemetry
 from aid_runtime.telemetry import ExportStatus, configure_export, configure_metrics
-from aid_runtime.tracing import TracingMiddleware
+from aid_runtime.tracing import TracingMiddleware, configure_content_policy
 
 
 def generated_capabilities() -> dict[str, Any]:
@@ -32,6 +32,7 @@ def generated_capabilities() -> dict[str, Any]:
                 "rerank",
                 "streaming",
                 "tool-calling",
+                "trace-archive",
             ],
             "modelWired": [
                 "Capability.EMBEDDINGS",
@@ -51,6 +52,7 @@ def generated_capabilities() -> dict[str, Any]:
                 "otel",
                 "rerank",
                 "streaming",
+                "trace-archive",
             ],
             "unwired": [],
         },
@@ -86,6 +88,9 @@ def generated_capabilities() -> dict[str, Any]:
             },
         },
         "observability": {
+            "archive": {"kind": "filesystem", "sampleRate": 1, "uriEnv": "AID_TRACE_ARCHIVE_URI"},
+            "content": "redacted",
+            "contentMaxChars": 4000,
             "endpointEnv": "OTEL_EXPORTER_OTLP_ENDPOINT",
             "export": "none",
             "redact": [],
@@ -135,13 +140,48 @@ def metrics_export_status(service_name: str) -> ExportStatus:
     )
 
 
-def start_observability(service_name: str) -> dict[str, ExportStatus]:
-    """Install the exporters this document declared and report each signal status. Call once at
-    startup, before serving; call `shutdown_observability` from the shutdown lifecycle so buffered
-    spans and metrics are flushed instead of lost. A signal the document excluded reports
-    `signal-disabled` and installs nothing.
+def start_archive(service_name: str, deployment: str = "api") -> archive.ArchiveStatus:
+    """Apply the content policy this document declared and start its evaluation archive writer. Call
+    it once at startup; `start_observability` calls it for you. An undeclared archive, unset
+    destination variable or unwritable spool comes back as a status rather than raising, and request
+    handling is unaffected. The destination variable and any credentials are never echoed in the
+    status.
     """
 
+    configure_content_policy(content="redacted", max_chars=4000)
+    return archive.configure_archive(
+        service_name=service_name,
+        project="support-copilot",
+        deployment=deployment,
+        declared="filesystem",
+        uri_env="AID_TRACE_ARCHIVE_URI",
+        sample_rate=1,
+        content="redacted",
+        redaction=(),
+        managed=False,
+        retention_days=None,
+    )
+
+
+def archive_export_status() -> archive.ArchiveStatus:
+    """Report the archive configuration, reason and counters as a status safe to log or expose on a
+    health endpoint. It names the destination variable, never its value, and never includes span
+    payloads or credentials. Call it at startup beside the other observability statuses to log why
+    an archive stayed inactive.
+    """
+
+    return archive.archive_export_status()
+
+
+def start_observability(service_name: str) -> dict[str, ExportStatus]:
+    """Install the exporters and archive writer this document declared and report each OTLP signal
+    status. Call once at startup, before serving; call `shutdown_observability` from the shutdown
+    lifecycle so buffered spans, metrics and archive segments are flushed instead of lost. A signal
+    the document excluded reports `signal-disabled` and installs nothing; the archive status is
+    available from `archive_export_status()`.
+    """
+
+    start_archive(service_name)
     return {
         "traces": tracing_export_status(service_name),
         "metrics": metrics_export_status(service_name),
@@ -162,9 +202,9 @@ def install_tracing(app: Any) -> Any:
 
 
 def shutdown_observability(timeout_ms: int = 5000) -> telemetry.ShutdownStatus:
-    """Flush and close the OTLP providers installed by `start_observability`, bounded by
-    `timeout_ms`. Call from the application shutdown lifecycle; safe to call more than once and when
-    nothing was installed.
+    """Flush and close the OTLP providers and archive writer installed by `start_observability`,
+    bounded by `timeout_ms`. Call from the application shutdown lifecycle; safe to call more than
+    once and when nothing was installed.
     """
 
     return telemetry.shutdown_observability(timeout_ms=timeout_ms)

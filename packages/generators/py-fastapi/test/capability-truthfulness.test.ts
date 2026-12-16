@@ -176,6 +176,24 @@ const CLAIMS: readonly Claim[] = [
     planned: /^app\/generated\/observability\.py$/,
   },
   {
+    capability: 'trace-archive',
+    emitter: {
+      path: 'packages/generators/py-fastapi/src/emit/observability.ts',
+      marker: 'def start_archive(service_name: str',
+    },
+    pyRuntime: {
+      path: 'runtimes/python/src/aid_runtime/archive.py',
+      marker: 'ARCHIVE_SCHEMA: Final = "aid.trace-archive.v1"',
+    },
+    tsRuntimeGap:
+      'the TypeScript archive writer and adapters land in RFC 0014 Phase 3, after TypeScript trace parity',
+    behaviour: {
+      path: 'runtimes/python/tests/test_trace_archive.py',
+      marker: 'def test_archives_complete_trace_with_manifest_and_checksum',
+    },
+    planned: /^app\/generated\/observability\.py$/,
+  },
+  {
     capability: 'embeddings',
     emitter: {
       path: 'packages/generators/py-fastapi/src/emit/retrieval.ts',
@@ -496,6 +514,7 @@ describe('the capabilities this target declares', () => {
       'otel',
       'rerank',
       'streaming',
+      'trace-archive',
     ]);
   });
 
@@ -628,6 +647,7 @@ describe('the capability vocabulary', () => {
         'rerank',
         'streaming',
         'tool-calling',
+        'trace-archive',
         'vision',
       ].sort(),
     );

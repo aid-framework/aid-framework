@@ -185,12 +185,18 @@ export const BOUNDARY_TABLE_METADATA = Object.freeze({
       'ir/alerts-unproduced',
       'ir/export-signals',
       'ir/export-headers-without-otlp',
+      'ir/archive-trace-off',
+      'ir/archive-kind-uri',
+      'ir/archive-managed-unsupported',
+      'ir/archive-retention-unmanaged',
+      'ir/archive-content-unredacted',
+      'ir/trace-content-off',
     ],
     generated:
-      'The OTel spans, the declared alarms as code, and the generated helpers that install the exporters and flush them at shutdown (Python entrypoint calls; TypeScript generated routes)',
+      'The OTel spans, the declared alarms as code, the generated helpers that install the exporters and flush them at shutdown (Python entrypoint calls; TypeScript generated routes), and for spec 0.41 a Python filesystem archive writer that commits gzip JSONL segments with checksum manifests',
     provide:
-      'A collector endpoint (and the `headersEnv` variable for an authenticated backend), `start_observability()`/`install_tracing()`/`shutdown_observability()` in your Python entrypoint (or the generated TypeScript route lifecycle), and the Python runtime extras',
-    risk: 'Traces are opt-in; a trace-only backend needs `signals: [traces]`; an undeclared signal has no dashboard',
+      'A collector endpoint (and the `headersEnv` variable for an authenticated backend), `start_observability()`/`install_tracing()`/`shutdown_observability()` in your Python entrypoint (or the generated TypeScript route lifecycle), the Python runtime extras, and for an archive the destination in the `uriEnv` variable on a durable mounted volume',
+    risk: 'Traces are opt-in; a trace-only backend needs `signals: [traces]`; an undeclared signal has no dashboard. A filesystem archive written to container-local disk or an `emptyDir` is lost when the workload moves; object storage, managed buckets and the TypeScript archive are not emitted yet, and `aid cost` over a sampled archive is an estimate',
   },
   'Promotion and self-improvement': {
     codes: ['ir/promotion-regression', 'ir/promotion-cost', 'ir/promotion-approval'],

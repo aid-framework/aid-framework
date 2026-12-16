@@ -355,6 +355,7 @@ export default defineConfig({
             { text: 'Enterprise profile', link: '/walkthroughs/enterprise-profile' },
             { text: 'Delivery controls', link: '/walkthroughs/delivery-controls' },
             { text: 'Trace export and agent evals', link: '/walkthroughs/observability-export' },
+            { text: 'Production trace archive and retrieval', link: '/walkthroughs/trace-archive' },
             { text: 'Promotion gate and feedback', link: '/walkthroughs/promotion-gate' },
             { text: 'Overlays and the fleet table', link: '/walkthroughs/overlays-and-fleet' },
             { text: 'One report across the fleet', link: '/walkthroughs/fleet-report' },

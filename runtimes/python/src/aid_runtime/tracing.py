@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import threading
 from collections.abc import Iterator, Sequence
 from typing import Any, Protocol
 
@@ -37,16 +38,20 @@ from aid_runtime.types import TokenUsage
 __all__ = [
     "ATTRIBUTES",
     "CONTENT_ENV",
+    "CONTENT_MODES",
+    "DEFAULT_CONTENT_MAX_CHARS",
     "GEN_AI_OPERATION_CHAT",
     "GEN_AI_OPERATION_EXECUTE_TOOL",
     "GEN_AI_OPERATION_INVOKE_AGENT",
     "GEN_AI_OPERATION_INVOKE_PIPELINE",
     "GEN_AI_OPERATION_RETRIEVE",
     "MAX_CONTENT_CHARS",
+    "MAX_CONTENT_MAX_CHARS",
     "GuardrailEvent",
     "TracingMiddleware",
     "agent_span",
     "aid_attributes",
+    "configure_content_policy",
     "content_capture_enabled",
     "get_tracer",
     "llm_span",
@@ -151,6 +156,20 @@ CONTENT_ENV = "AID_TRACE_CONTENT"
 #: name the case, not a full transcript, and an unbounded attribute would put a
 #: megabyte into one JSONL line.
 MAX_CONTENT_CHARS = 4000
+
+#: The content policies a spec (0.41+) may declare. There is deliberately no raw mode.
+CONTENT_MODES = ("none", "redacted")
+
+#: Compatibility default and hard cap for `observability.contentMaxChars`.
+DEFAULT_CONTENT_MAX_CHARS = MAX_CONTENT_CHARS
+MAX_CONTENT_MAX_CHARS = 64000
+
+#: Spec-declared content policy. `None` preserves pre-0.41 environment behavior
+#: (`AID_TRACE_CONTENT`); `none` and `redacted` are authoritative and the environment
+#: cannot widen them.
+_CONTENT_POLICY: str | None = None
+_CONTENT_MAX_CHARS = MAX_CONTENT_CHARS
+_CONTENT_LOCK = threading.Lock()
 
 _TRACER_NAME = "aid_runtime"
 _PROPAGATOR = TraceContextTextMapPropagator()
@@ -284,8 +303,54 @@ def record_attributes(span: Span, **values: Any) -> None:
             span.set_attribute(key, value)
 
 
+def configure_content_policy(*, content: str | None = None, max_chars: int | None = None) -> None:
+    """Apply the document's ``observability.content`` policy to every capture path.
+
+    ``content=None`` restores the pre-0.41 behavior where ``AID_TRACE_CONTENT`` decides
+    capture and the limit is :data:`MAX_CONTENT_CHARS`. A declared ``none`` or
+    ``redacted`` is authoritative: the environment switch cannot widen a document that
+    recorded metadata only, and a document that asked for redacted content does not need
+    the switch. ``max_chars`` is bounded by :data:`MAX_CONTENT_MAX_CHARS`.
+    """
+    global _CONTENT_POLICY, _CONTENT_MAX_CHARS
+    if content is not None and content not in CONTENT_MODES:
+        raise ValueError(f"observability.content must be one of {CONTENT_MODES}")
+    limit = DEFAULT_CONTENT_MAX_CHARS if content == "redacted" else MAX_CONTENT_CHARS
+    if max_chars is not None:
+        if (
+            isinstance(max_chars, bool)
+            or not isinstance(max_chars, int)
+            or max_chars < 1
+            or max_chars > MAX_CONTENT_MAX_CHARS
+        ):
+            raise ValueError(
+                "observability.contentMaxChars must be an integer between 1 and "
+                f"{MAX_CONTENT_MAX_CHARS}"
+            )
+        limit = max_chars
+    with _CONTENT_LOCK:
+        _CONTENT_POLICY = content
+        _CONTENT_MAX_CHARS = limit
+
+
+def _content_limit() -> int:
+    with _CONTENT_LOCK:
+        return _CONTENT_MAX_CHARS
+
+
 def content_capture_enabled() -> bool:
-    """Whether ``AID_TRACE_CONTENT`` asks for prompt and completion text on spans."""
+    """Whether prompt and completion text should be attached to spans.
+
+    A declared ``observability.content`` wins over the environment: ``none`` never
+    captures, ``redacted`` always captures (the redaction boundary has already run),
+    and only an undeclared pre-0.41 policy consults ``AID_TRACE_CONTENT``.
+    """
+    with _CONTENT_LOCK:
+        policy = _CONTENT_POLICY
+    if policy == "none":
+        return False
+    if policy == "redacted":
+        return True
     return os.environ.get(CONTENT_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
@@ -322,6 +387,7 @@ def record_content(span: Span, *, input_text: str | None, output_text: str | Non
     """
     if not content_capture_enabled():
         return
+    limit = _content_limit()
     truncated_fields: list[str] = []
     fields = (
         ("input", input_text, "user", "input_text", "input_messages", "prompt"),
@@ -330,8 +396,8 @@ def record_content(span: Span, *, input_text: str | None, output_text: str | Non
     for field, value, role, text_key, messages_key, legacy in fields:
         if value is None or value.strip() == "":
             continue
-        bounded = value[:MAX_CONTENT_CHARS]
-        if len(value) > MAX_CONTENT_CHARS:
+        bounded = value[:limit]
+        if len(value) > limit:
             truncated_fields.append(field)
         span.set_attribute(ATTRIBUTES[text_key], bounded)
         span.set_attribute(ATTRIBUTES[messages_key], _message_parts(bounded, role))

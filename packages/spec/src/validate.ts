@@ -1664,11 +1664,12 @@ function alertsVersionDiagnostics(
 }
 
 /**
- * Spec 0.41 added four OTLP transport fields nested inside `observability`. None is a
- * section of its own, so `SECTION_MIN_VERSION` cannot see them. A document below 0.41 that
- * declares one is refused at the field path rather than having it dropped: a silently
- * dropped `signals: [traces]` would post metrics to a trace-only vendor, and a dropped
- * `headersEnv` would leave the exporter unauthenticated.
+ * Spec 0.41 added four OTLP transport fields and the archive/content fields nested inside
+ * `observability`. None is a section of its own, so `SECTION_MIN_VERSION` cannot see them.
+ * A document below 0.41 that declares one is refused at the field path rather than having
+ * it dropped: a silently dropped `signals: [traces]` would post metrics to a trace-only
+ * vendor, a dropped `headersEnv` would leave the exporter unauthenticated, and a dropped
+ * archive would claim an evaluation archive that never exists.
  */
 function observabilityExportConfigVersionDiagnostics(
   spec: Record<string, unknown>,
@@ -1686,6 +1687,9 @@ function observabilityExportConfigVersionDiagnostics(
     'signals',
     'metricsEndpointEnv',
     'metricsHeadersEnv',
+    'content',
+    'contentMaxChars',
+    'archive',
   ] as const) {
     if (!(field in observability)) continue;
     const path = ['observability', field];
@@ -1694,7 +1698,7 @@ function observabilityExportConfigVersionDiagnostics(
         code: DIAGNOSTIC_CODES.notSupported,
         message: `'observability.${field}' requires specVersion ${OBSERVABILITY_EXPORT_CONFIG_MIN_VERSION}, but this specification declares version ${declared}`,
         path,
-        hint: `set specVersion: "${OBSERVABILITY_EXPORT_CONFIG_MIN_VERSION}"; a document that declares none of the OTLP transport fields is unchanged`,
+        hint: `set specVersion: "${OBSERVABILITY_EXPORT_CONFIG_MIN_VERSION}"; a document that declares none of the OTLP transport, content or archive fields is unchanged`,
       }),
     );
     reported.add(JSON.stringify(path));

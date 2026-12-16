@@ -373,6 +373,16 @@ export function emitObservability(ir: IR): EmittedFile {
   const metricsEndpointEnv = ir.observability.metricsEndpointEnv;
   const metricsHeadersEnv = ir.observability.metricsHeadersEnv;
   const signals = [...(ir.observability.signals ?? ['traces', 'metrics'])];
+  // Spec 0.41 makes the declared content policy authoritative over AID_TRACE_CONTENT.
+  const contentPolicy: 'none' | 'redacted' | null = ir.observability.content ?? null;
+  const contentMaxChars =
+    contentPolicy === 'redacted' ? (ir.observability.contentMaxChars ?? 4000) : undefined;
+  const contentCall =
+    contentPolicy === null
+      ? 'configureContentPolicy({ content: null });'
+      : contentMaxChars === undefined
+        ? `configureContentPolicy({ content: ${literal(contentPolicy)} });`
+        : `configureContentPolicy({ content: ${literal(contentPolicy)}, maxChars: ${contentMaxChars} });`;
 
   const payload = {
     capabilities: {
@@ -391,6 +401,8 @@ export function emitObservability(ir: IR): EmittedFile {
       ...(headersEnv === undefined ? {} : { headersEnv }),
       ...(metricsEndpointEnv === undefined ? {} : { metricsEndpointEnv }),
       ...(metricsHeadersEnv === undefined ? {} : { metricsHeadersEnv }),
+      content: contentPolicy,
+      ...(contentMaxChars === undefined ? {} : { contentMaxChars }),
       redact: [...ir.observability.redact],
       signals,
       trace: ir.observability.trace,
@@ -407,6 +419,7 @@ export function emitObservability(ir: IR): EmittedFile {
   };
 
   const importHeader = importStatement(RUNTIME, [
+    { name: 'configureContentPolicy', type: false },
     { name: 'configureExport', type: false },
     { name: 'configureMetrics', type: false },
     { name: 'ExportStatus', type: true },
@@ -469,6 +482,7 @@ export function emitObservability(ir: IR): EmittedFile {
     '  readonly traces: ExportStatus;',
     '  readonly metrics: ExportStatus;',
     '} {',
+    `  ${contentCall}`,
     '  return {',
     '    traces: tracingExportStatus(serviceName),',
     '    metrics: metricsExportStatus(serviceName),',

@@ -2314,6 +2314,48 @@
           "items": { "type": "string", "minLength": 1 },
           "uniqueItems": true
         },
+        "content": {
+          "description": "Whether captured model-call text is recorded on spans and in archive segments. `none` records metadata only; `redacted` records prompts and completions after the same field-value redaction `redact` names, bounded by `contentMaxChars` and marked with `aid.content.truncated` when shortened. Omitted, pre-0.41 behavior is preserved: local and OTLP capture still follow `AID_TRACE_CONTENT`, while an archive with no declared content records metadata only so the environment cannot widen it. Declarable from spec v0.41. There is no raw content mode.",
+          "enum": ["none", "redacted"]
+        },
+        "contentMaxChars": {
+          "description": "The longest prompt or completion fragment one span records when `content: redacted` is in effect. Defaults to 4000 for compatibility and is capped at 64000 so one span cannot inflate a segment. Meaningful only with `content: redacted`; declarable from spec v0.41.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64000
+        },
+        "archive": {
+          "description": "The evaluation archive lane: compressed, checksummed JSONL trace segments written with a sidecar manifest for retrieval by `aid trace pull` and `aid trace export`. Independent of the operational OTLP export: it can be sampled, carry redacted content, and live in a file share or object bucket with its own retention. Declarable from spec v0.41. A target that emits no archive wiring refuses the declaration by name instead of accepting a destination nothing is written to.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "uriEnv"],
+          "properties": {
+            "kind": {
+              "description": "Where segments are written. `filesystem` uses a mounted directory and commits temp-to-rename with the manifest last. `s3`, `gcs` and `azure-blob` require their optional runtime adapter and a matching `uriEnv` scheme.",
+              "enum": ["filesystem", "s3", "gcs", "azure-blob"]
+            },
+            "uriEnv": {
+              "description": "The environment variable holding the archive root. A name, never a URI: the value is set per environment, and its scheme must agree with `kind` (`file:///...` or an absolute path for filesystem, `s3://...`, `gs://...`, `azure://...`). The runtime reports an invalid or mismatched scheme as a startup status and never prints the value.",
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]*$"
+            },
+            "sampleRate": {
+              "description": "Fraction of traces archived, selected deterministically by trace id so every span of a sampled trace is present and every span of a rejected trace is absent. Between 0 (exclusive) and 1 (inclusive); defaults to 1. OTLP sampling is unchanged, so operational telemetry remains complete while the archive is sampled.",
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            },
+            "managed": {
+              "description": "Whether AID creates and grants the archive bucket through generated infrastructure. Supported only for cloud object kinds on a matching cloud target; refused for filesystem, Azure and Kubernetes backends in this version, and by targets whose infrastructure emits no bucket. Timestamping and retention for a bring-your-own destination remain the operator's.",
+              "type": "boolean"
+            },
+            "retentionDays": {
+              "description": "How long archived segments are kept when AID manages the bucket. Valid only with `managed: true`: an unmanaged destination's lifecycle belongs to the operator's bucket policy, and declaring a retention window AID does not enforce is refused rather than promised.",
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
         "export": {
           "description": "`none` records spans in-process only, which is what every document before 0.27 did. `otlp` declares that they should leave for an OTLP collector, and requires `endpointEnv`, because an export with no destination is a promise to nobody. Before spec 0.41 one switch governed both signals; from 0.41 `signals` can select traces and/or metrics, and `metricsEndpointEnv`/`metricsHeadersEnv` can separate the metrics destination, so a trace-only backend can receive traces without metrics posts. Refused under `profile: enterprise` with `none`: an enterprise deployment that keeps no trace cannot answer the audit question the profile promises. Both registered targets emit the exporter wiring, so each accepts `otlp`; a target that emits none refuses it rather than accept a destination nothing is sent to.",
           "enum": ["otlp", "none"]

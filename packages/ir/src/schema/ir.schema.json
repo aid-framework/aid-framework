@@ -90,6 +90,7 @@
         "agents",
         "guardrails",
         "metrics",
+        "trace-archive",
         "agent-evals"
       ]
     },
@@ -693,6 +694,45 @@
         "metricsHeadersEnv": {
           "type": "string",
           "description": "The name of the environment variable holding separate metrics headers, falling back to headersEnv."
+        },
+        "content": {
+          "enum": ["none", "redacted"],
+          "description": "Explicit payload capture policy (spec 0.41). redacted requires trace: true; absent preserves legacy environment behavior."
+        },
+        "contentMaxChars": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64000,
+          "description": "Maximum captured string length. Meaningful with content: redacted; defaults to 4000."
+        },
+        "archive": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "uriEnv"],
+          "properties": {
+            "kind": { "enum": ["filesystem", "s3", "gcs", "azure-blob"] },
+            "uriEnv": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]*$",
+              "description": "The name of the environment variable holding the archive destination root, never the destination itself."
+            },
+            "sampleRate": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "description": "Deterministic trace-level sampling rate. Defaults to 1."
+            },
+            "managed": {
+              "type": "boolean",
+              "description": "Whether AID provisions the archive bucket. Supported only on select cloud object kinds in a later phase."
+            },
+            "retentionDays": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Retention window for a managed bucket. Valid only with managed: true."
+            }
+          },
+          "description": "The evaluation archive lane (spec 0.41). Absent unless a document declared it."
         },
         "feedback": {
           "$ref": "#/$defs/feedback",

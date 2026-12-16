@@ -28,6 +28,8 @@ export const OBSERVABILITY_PATH = `${GENERATED_ROOT}/observability.py`;
  * helper would read if a caller ever asked, never an address that gets used.
  */
 const FALLBACK_ENDPOINT_ENV = 'OTEL_EXPORTER_OTLP_ENDPOINT';
+const FALLBACK_ARCHIVE_URI_ENV = 'AID_TRACE_ARCHIVE_URI';
+const DEFAULT_CONTENT_MAX_CHARS = 4000;
 
 /** A Python tuple literal for the resolved signals, with the one-element comma. */
 function signallingLiteral(signals: readonly string[]): string {
@@ -64,6 +66,29 @@ export function emitObservability(ir: IR): EmittedFile {
   const signals = ir.observability.signals ?? ['traces', 'metrics'];
   const signalsLiteral = signallingLiteral(signals);
 
+  // Spec 0.41 makes the declared content policy authoritative. A document that declares
+  // an archive but omits `content` records metadata only, so the environment cannot widen
+  // it; a document with neither keeps the pre-0.41 environment switch.
+  const archive = ir.observability.archive;
+  const declaredContent = ir.observability.content;
+  const contentPolicy: 'none' | 'redacted' | null =
+    declaredContent ?? (archive === undefined ? null : 'none');
+  const contentMaxChars =
+    contentPolicy === 'redacted'
+      ? (ir.observability.contentMaxChars ?? DEFAULT_CONTENT_MAX_CHARS)
+      : undefined;
+  const contentPolicyLiteral = contentPolicy === null ? 'None' : JSON.stringify(contentPolicy);
+  const contentMaxCharsLiteral = contentMaxChars === undefined ? 'None' : String(contentMaxChars);
+  const archiveKind = archive === undefined ? 'None' : JSON.stringify(archive.kind);
+  const archiveUriEnv = archive?.uriEnv ?? FALLBACK_ARCHIVE_URI_ENV;
+  const archiveSampleRate = archive?.sampleRate ?? 1;
+  const archiveContent = contentPolicy === 'redacted' ? 'redacted' : 'none';
+  const archiveRedaction = signallingLiteral([...ir.observability.redact].sort());
+  const archiveManaged = archive?.managed === true ? 'True' : 'False';
+  const archiveRetention =
+    archive?.retentionDays === undefined ? 'None' : String(archive.retentionDays);
+  const defaultDeployment = ir.deployments.length === 1 ? (ir.deployments[0]?.id ?? '') : '';
+
   const report = {
     capabilities: capabilityReport(PY_FASTAPI_MANIFEST.capabilities),
     emitsAgainst: PY_FASTAPI_MANIFEST.emitsAgainst,
@@ -76,6 +101,21 @@ export function emitObservability(ir: IR): EmittedFile {
       ...(headersEnv === undefined ? {} : { headersEnv }),
       ...(metricsEndpointEnv === undefined ? {} : { metricsEndpointEnv }),
       ...(metricsHeadersEnv === undefined ? {} : { metricsHeadersEnv }),
+      content: contentPolicy,
+      ...(contentMaxChars === undefined ? {} : { contentMaxChars }),
+      ...(archive === undefined
+        ? {}
+        : {
+            archive: {
+              kind: archive.kind,
+              uriEnv: archive.uriEnv,
+              sampleRate: archive.sampleRate,
+              ...(archive.managed === undefined ? {} : { managed: archive.managed }),
+              ...(archive.retentionDays === undefined
+                ? {}
+                : { retentionDays: archive.retentionDays }),
+            },
+          }),
       redact: ir.observability.redact,
       signals: [...signals],
       trace: ir.observability.trace,
@@ -141,15 +181,58 @@ export function emitObservability(ir: IR): EmittedFile {
     ].join('\n'),
   ].join('\n');
 
+  const archiveStartHelper = [
+    'def start_archive(service_name: str, deployment: str = ' +
+      `${JSON.stringify(defaultDeployment)}) -> archive.ArchiveStatus:`,
+    pythonDoc(
+      'Apply the content policy this document declared and start its evaluation archive ' +
+        'writer. Call it once at startup; `start_observability` calls it for you. An ' +
+        'undeclared archive, unset destination variable or unwritable spool comes back as ' +
+        'a status rather than raising, and request handling is unaffected. The destination ' +
+        'variable and any credentials are never echoed in the status.',
+      INDENT,
+    ),
+    [
+      `${INDENT}configure_content_policy(${`content=${contentPolicyLiteral}, `}max_chars=${contentMaxCharsLiteral})`,
+      `${INDENT}return archive.configure_archive(`,
+      `${INDENT}${INDENT}service_name=service_name,`,
+      `${INDENT}${INDENT}project=${JSON.stringify(ir.project.name)},`,
+      `${INDENT}${INDENT}deployment=deployment,`,
+      `${INDENT}${INDENT}declared=${archiveKind},`,
+      `${INDENT}${INDENT}uri_env=${JSON.stringify(archiveUriEnv)},`,
+      `${INDENT}${INDENT}sample_rate=${archiveSampleRate},`,
+      `${INDENT}${INDENT}content=${JSON.stringify(archiveContent)},`,
+      `${INDENT}${INDENT}redaction=${archiveRedaction},`,
+      `${INDENT}${INDENT}managed=${archiveManaged},`,
+      `${INDENT}${INDENT}retention_days=${archiveRetention},`,
+      `${INDENT})`,
+    ].join('\n'),
+  ].join('\n');
+
+  const archiveStatusHelper = [
+    'def archive_export_status() -> archive.ArchiveStatus:',
+    pythonDoc(
+      'Report the archive configuration, reason and counters as a status safe to log or ' +
+        'expose on a health endpoint. It names the destination variable, never its value, ' +
+        'and never includes span payloads or credentials. Call it at startup beside the ' +
+        'other observability statuses to log why an archive stayed inactive.',
+      INDENT,
+    ),
+    `${INDENT}return archive.archive_export_status()`,
+  ].join('\n');
+
   const startHelper = [
     'def start_observability(service_name: str) -> dict[str, ExportStatus]:',
     pythonDoc(
-      'Install the exporters this document declared and report each signal status. Call ' +
-        'once at startup, before serving; call `shutdown_observability` from the shutdown ' +
-        'lifecycle so buffered spans and metrics are flushed instead of lost. A signal ' +
-        'the document excluded reports `signal-disabled` and installs nothing.',
+      'Install the exporters and archive writer this document declared and report each ' +
+        'OTLP signal status. Call once at startup, before serving; call ' +
+        '`shutdown_observability` from the shutdown lifecycle so buffered spans, metrics ' +
+        'and archive segments are flushed instead of lost. A signal the document excluded ' +
+        'reports `signal-disabled` and installs nothing; the archive status is available ' +
+        'from `archive_export_status()`.',
       INDENT,
     ),
+    `${INDENT}start_archive(service_name)`,
     `${INDENT}return {`,
     `${INDENT}${INDENT}"traces": tracing_export_status(service_name),`,
     `${INDENT}${INDENT}"metrics": metrics_export_status(service_name),`,
@@ -174,17 +257,23 @@ export function emitObservability(ir: IR): EmittedFile {
   const shutdownHelper = [
     'def shutdown_observability(timeout_ms: int = 5000) -> telemetry.ShutdownStatus:',
     pythonDoc(
-      'Flush and close the OTLP providers installed by `start_observability`, bounded ' +
-        'by `timeout_ms`. Call from the application shutdown lifecycle; safe to call ' +
-        'more than once and when nothing was installed.',
+      'Flush and close the OTLP providers and archive writer installed by ' +
+        '`start_observability`, bounded by `timeout_ms`. Call from the application ' +
+        'shutdown lifecycle; safe to call more than once and when nothing was installed.',
       INDENT,
     ),
     `${INDENT}return telemetry.shutdown_observability(timeout_ms=timeout_ms)`,
   ].join('\n');
 
-  const helpers = [tracingHelper, metricsHelper, startHelper, installHelper, shutdownHelper].join(
-    '\n\n\n',
-  );
+  const helpers = [
+    tracingHelper,
+    metricsHelper,
+    archiveStartHelper,
+    archiveStatusHelper,
+    startHelper,
+    installHelper,
+    shutdownHelper,
+  ].join('\n\n\n');
 
   const body = [
     'def generated_capabilities() -> dict[str, Any]:',
@@ -208,13 +297,13 @@ export function emitObservability(ir: IR): EmittedFile {
       importFrom('typing', ['Any']),
       importBlock([
         [
-          'from aid_runtime import telemetry',
+          'from aid_runtime import archive, telemetry',
           importFrom('aid_runtime.telemetry', [
             'ExportStatus',
             'configure_export',
             'configure_metrics',
           ]),
-          importFrom('aid_runtime.tracing', ['TracingMiddleware']),
+          importFrom('aid_runtime.tracing', ['TracingMiddleware', 'configure_content_policy']),
         ],
       ]),
       `${body}\n\n\n${helpers}`,

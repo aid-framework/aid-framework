@@ -74,6 +74,10 @@ OTLP_EXTRA: Final = "aid-runtime-python[otlp]"
 #: endpoint paths cannot drift from the exporter each one installs.
 Signal = Literal["traces", "metrics"]
 
+#: Signals :func:`shutdown_observability` can close. ``archive`` appears when an archive
+#: writer was configured; OTLP configuration statuses still use :data:`Signal`.
+ShutdownSignal = Literal["traces", "metrics", "archive"]
+
 #: The OTLP/HTTP path each signal is posted to, in the order a collector address is
 #: stripped of one before another is appended.
 SIGNAL_PATHS: Final[tuple[str, ...]] = ("/v1/traces", "/v1/metrics")
@@ -141,7 +145,7 @@ class ShutdownStatus:
     """
 
     flushed: bool
-    signals: tuple[Signal, ...]
+    signals: tuple[ShutdownSignal, ...]
     detail: str
 
     def as_dict(self) -> dict[str, object]:
@@ -593,15 +597,24 @@ def shutdown_observability(timeout_ms: int = 5000) -> ShutdownStatus:
     """
     owned = list(_OWNED_PROVIDERS)
     _OWNED_PROVIDERS.clear()
-    if not owned:
+    bounded_timeout = max(0, int(timeout_ms))
+    archive_result = None
+    archive_error: str | None = None
+    try:
+        from aid_runtime import archive as archive_module
+
+        if archive_module.archive_active():
+            archive_result = archive_module.shutdown_archive(bounded_timeout)
+    except Exception as exc:
+        archive_error = f"archive flush: {type(exc).__name__}"
+    if not owned and archive_result is None and archive_error is None:
         return ShutdownStatus(
             flushed=True,
             signals=(),
             detail="no OTLP providers installed by aid_runtime; nothing to flush",
         )
-    signals: list[Signal] = []
+    signals: list[ShutdownSignal] = []
     failures: list[str] = []
-    bounded_timeout = max(0, int(timeout_ms))
     for signal, provider in owned:
         if signal not in signals:
             signals.append(signal)
@@ -617,17 +630,30 @@ def shutdown_observability(timeout_ms: int = 5000) -> ShutdownStatus:
                 shutdown()
         except Exception as exc:
             failures.append(f"{signal} shutdown: {type(exc).__name__}")
+    if archive_result is not None:
+        signals.append("archive")
+    if archive_error is not None:
+        failures.append(archive_error)
+    base_detail = (
+        f"flushed and shut down {len(owned)} OTLP provider"
+        f"{'' if len(owned) == 1 else 's'} with timeout {bounded_timeout}ms"
+    )
+    if archive_result is not None:
+        base_detail = f"{base_detail}; {archive_result.detail}" if owned else archive_result.detail
     if failures:
         return ShutdownStatus(
             flushed=False,
             signals=tuple(signals),
             detail="some providers failed to flush: " + ", ".join(failures),
         )
+    if archive_result is not None and not archive_result.flushed:
+        return ShutdownStatus(
+            flushed=False,
+            signals=tuple(signals),
+            detail=base_detail,
+        )
     return ShutdownStatus(
         flushed=True,
         signals=tuple(signals),
-        detail=(
-            f"flushed and shut down {len(owned)} OTLP provider"
-            f"{'' if len(owned) == 1 else 's'} with timeout {bounded_timeout}ms"
-        ),
+        detail=base_detail,
     )

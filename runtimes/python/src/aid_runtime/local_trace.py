@@ -29,6 +29,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from aid_runtime.archive import archive_enabled, record_span
+
 if TYPE_CHECKING:
     from opentelemetry.trace import Span, Status
 
@@ -64,8 +66,8 @@ def wrap_span(
     parent_trace_id: str | None = None,
     parent_span_id: str | None = None,
 ) -> Span:
-    """Return ``span`` itself unless a local trace is requested, else a recording proxy."""
-    if not local_trace_enabled():
+    """Return ``span`` itself unless a local trace or archive is requested, else a proxy."""
+    if not local_trace_enabled() and not archive_enabled():
         return span
     return cast(
         "Span",
@@ -138,18 +140,20 @@ def _sink_path() -> Path | None:
     return _sink_path_for(configured)
 
 
-def _write(record: dict[str, Any]) -> None:
+def _write(record: dict[str, Any], *, root: bool = False, remaining_open: bool = False) -> None:
     path = _sink_path()
-    if path is None:
-        return
-    line = json.dumps(record, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
-    # A trace that could not be written is a lost trace, not a failed request.
-    with (
-        contextlib.suppress(OSError, TypeError, ValueError),
-        _lock,
-        path.open("a", encoding="utf-8") as handle,
-    ):
-        handle.write(f"{line}\n")
+    if path is not None:
+        line = json.dumps(record, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+        # A trace that could not be written is a lost trace, not a failed request.
+        with (
+            contextlib.suppress(OSError, TypeError, ValueError),
+            _lock,
+            path.open("a", encoding="utf-8") as handle,
+        ):
+            handle.write(f"{line}\n")
+    # The archive lane buffers complete traces off the request thread; record_span never
+    # raises, so an archive failure cannot fail the span either.
+    record_span(record, root=root, remaining_open=remaining_open)
 
 
 class _LocalSpan:
@@ -179,6 +183,9 @@ class _LocalSpan:
 
         open_spans = _OPEN.get()
         parent = open_spans[-1] if open_spans else None
+        # A span with no locally open parent is the trace root: the archive flushes a
+        # trace once its root and every open descendant have ended.
+        self._root = parent is None
         otel_context = span.get_span_context()
         if getattr(otel_context, "is_valid", False):
             self._trace_id = f"{otel_context.trace_id:032x}"
@@ -253,6 +260,7 @@ class _LocalSpan:
             return
         self._ended = True
         _OPEN.set(tuple(entry for entry in _OPEN.get() if entry[0] != self._span_id))
+        remaining_open = any(entry[1] == self._trace_id for entry in _OPEN.get())
         self._span.end(end_time)
         _write(
             {
@@ -267,7 +275,9 @@ class _LocalSpan:
                 "attributes": self._attributes,
                 "events": self._events,
                 "status": self._status,
-            }
+            },
+            root=self._root,
+            remaining_open=remaining_open,
         )
 
     def __getattr__(self, name: str) -> Any:
