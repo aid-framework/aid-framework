@@ -151,6 +151,19 @@ describe('parseManifest', () => {
     ).toBe(true);
   });
 
+  it('rejects vendor tracing names that no generator emits natively', () => {
+    // LangSmith and Langfuse are OTLP-compatible backends configured through
+    // observability export, not first-class tracing integrations a generator emits.
+    for (const backend of ['langsmith', 'langfuse']) {
+      expect(
+        hasCode(
+          validateManifest({ ...validInput(), emitsAgainst: { tracing: backend } }),
+          GENERATOR_DIAGNOSTIC_CODES.manifestEmitsAgainstUnknown,
+        ),
+      ).toBe(true);
+    }
+  });
+
   it('rejects a non-object emitsAgainst and output', () => {
     expect(
       hasCode(

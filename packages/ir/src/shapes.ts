@@ -26,10 +26,12 @@ import type { PredicateNode } from './predicate/index.js';
  * adds the top-level `state` store, the `identity`/`network`/`approvals` controls on a
  * deployment, `agents[].state` and a tool step's `requiresApproval`; `0.4.0` adds
  * `observability.export` and `observability.endpointEnv`, and admits `agent` as an eval
- * target kind. Every field is additive, so a consumer written against `0.1.0` reads a
- * `0.4.0` document without change -- it simply does not see the new keys.
+ * target kind. `0.7.0` adds the OTLP transport fields on `observability`: `headersEnv`,
+ * `signals`, `metricsEndpointEnv` and `metricsHeadersEnv`. Every field is additive, so a
+ * consumer written against `0.1.0` reads a `0.7.0` document without change -- it simply
+ * does not see the new keys.
  */
-export const IR_VERSION = '0.6.0';
+export const IR_VERSION = '0.7.0';
 
 export const PRIMITIVE_TYPES = ['string', 'number', 'integer', 'boolean'] as const;
 
@@ -535,6 +537,13 @@ export interface AlertShape {
   source?: string;
 }
 
+export const OBSERVABILITY_SIGNALS = ['traces', 'metrics'] as const;
+export type ObservabilitySignal = (typeof OBSERVABILITY_SIGNALS)[number];
+
+export function isObservabilitySignal(value: string): value is ObservabilitySignal {
+  return (OBSERVABILITY_SIGNALS as readonly string[]).includes(value);
+}
+
 export interface ObservabilityShape {
   trace: boolean;
   redact: string[];
@@ -546,6 +555,14 @@ export interface ObservabilityShape {
   export?: 'otlp' | 'none';
   /** The *name* of the environment variable holding the collector address, never a URL. */
   endpointEnv?: string;
+  /** The *name* of the environment variable holding OTLP/HTTP request headers (spec 0.41). */
+  headersEnv?: string;
+  /** OTLP signals to install; absent means both, preserving pre-0.41 behavior (spec 0.41). */
+  signals?: ObservabilitySignal[];
+  /** The *name* of a separate metrics endpoint variable; falls back to endpointEnv (spec 0.41). */
+  metricsEndpointEnv?: string;
+  /** The *name* of separate metrics request headers; falls back to headersEnv (spec 0.41). */
+  metricsHeadersEnv?: string;
   /** The feedback intake declared at the top level, from spec 0.28. */
   feedback?: FeedbackShape;
   /** Alarm policies, from spec 0.30. Absent means no alarms, which is every earlier document. */

@@ -118,7 +118,9 @@ describe('the exporter declaration', () => {
     // import of it would turn an optional dependency into a hard one for every app that
     // declares observability. The runtime owns the lazy import and the failure message;
     // the generated file names only the two names that carry a status back.
-    expect(source).toContain('from aid_runtime.telemetry import ExportStatus, configure_export');
+    expect(source).toContain(
+      'from aid_runtime.telemetry import ExportStatus, configure_export, configure_metrics',
+    );
     expect(source).not.toContain('opentelemetry');
   });
 

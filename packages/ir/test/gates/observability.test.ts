@@ -213,3 +213,89 @@ describe('trajectory metrics', () => {
     ]);
   });
 });
+
+describe('OTLP transport configuration', () => {
+  const TRANSIT = 'v41-observability.yaml';
+
+  it('reads headers, signals and metrics endpoints into the process-wide IR only', () => {
+    const { ir } = buildFixture(TRANSIT);
+    expect(ir.observability.headersEnv).toBe('OTEL_EXPORTER_OTLP_HEADERS');
+    expect(ir.observability.signals).toEqual(['traces', 'metrics']);
+    expect(ir.observability.metricsEndpointEnv).toBe('OTEL_EXPORTER_OTLP_METRICS_ENDPOINT');
+    expect(ir.observability.metricsHeadersEnv).toBe('OTEL_EXPORTER_OTLP_METRICS_HEADERS');
+    for (const pipeline of ir.pipelines) {
+      expect(pipeline.observability.headersEnv).toBeUndefined();
+      expect(pipeline.observability.signals).toBeUndefined();
+      expect(pipeline.observability.metricsEndpointEnv).toBeUndefined();
+      expect(pipeline.observability.metricsHeadersEnv).toBeUndefined();
+    }
+  });
+
+  it('accepts a 0.41 document through both observability gates', () => {
+    const gates = gateFixture(TRANSIT).byGate;
+    expect(gates['observability/export'].diagnostics).toEqual([]);
+    expect(gates['observability/alerts'].diagnostics).toEqual([]);
+  });
+
+  it('treats omitted signals as both, preserving the pre-0.41 behavior', () => {
+    const ir = mutateIR(TRANSIT);
+    delete ir.observability.signals;
+    expect(exportsGate(ir).diagnostics).toEqual([]);
+    expect(runGates(ir).byGate['observability/alerts'].diagnostics).toEqual([]);
+  });
+
+  it('refuses header and metrics transport fields when export is not otlp', () => {
+    const ir = mutateIR(TRANSIT);
+    ir.observability.export = 'none';
+    delete ir.observability.alerts;
+    const diagnostics = exportsGate(ir).diagnostics;
+    const paths = diagnostics
+      .filter((entry) => entry.code === IR_DIAGNOSTIC_CODES.exportHeadersWithoutOtlp)
+      .map((entry) => entry.path.join('.'));
+    expect(paths.sort()).toEqual([
+      'observability.headersEnv',
+      'observability.metricsEndpointEnv',
+      'observability.metricsHeadersEnv',
+    ]);
+    expect(diagnostics.some((entry) => entry.code === IR_DIAGNOSTIC_CODES.exportSignals)).toBe(
+      true,
+    );
+  });
+
+  it('refuses an empty signal selection', () => {
+    const ir = mutateIR(TRANSIT);
+    ir.observability.alerts = [];
+    ir.observability.signals = [];
+    const diagnostic = onlyDiagnosticWith(
+      exportsGate(ir).diagnostics,
+      IR_DIAGNOSTIC_CODES.exportSignals,
+    );
+    expect(diagnostic.path).toEqual(['observability', 'signals']);
+    expect(diagnostic.message).toContain('empty selection');
+  });
+
+  it('refuses an enterprise document that selects metrics without traces', () => {
+    const ir = mutateIR(TRANSIT);
+    ir.observability.alerts = [];
+    ir.observability.signals = ['metrics'];
+    const diagnostic = onlyDiagnosticWith(
+      exportsGate(ir).diagnostics,
+      IR_DIAGNOSTIC_CODES.exportSignals,
+    );
+    expect(diagnostic.path).toEqual(['observability', 'signals']);
+    expect(diagnostic.message).toContain('traces');
+    expect(diagnostic.hint).toContain('include `traces`');
+  });
+
+  it('refuses alerts when the signal selection excludes metrics', () => {
+    const ir = mutateIR(TRANSIT);
+    ir.observability.signals = ['traces'];
+    const diagnostic = onlyDiagnosticWith(
+      runGates(ir).byGate['observability/alerts'].diagnostics,
+      IR_DIAGNOSTIC_CODES.exportSignals,
+    );
+    expect(diagnostic.path).toEqual(['observability', 'signals']);
+    expect(diagnostic.message).toContain('excludes metrics');
+    expect(diagnostic.hint).toContain('metricsEndpointEnv');
+  });
+});

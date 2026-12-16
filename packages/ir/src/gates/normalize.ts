@@ -84,6 +84,12 @@ function normalizeObservability(
     // defaulting either would invent a promise the author never made.
     ...(raw?.export === undefined ? {} : { export: raw.export }),
     ...(raw?.endpointEnv === undefined ? {} : { endpointEnv: raw.endpointEnv }),
+    ...(raw?.headersEnv === undefined ? {} : { headersEnv: raw.headersEnv }),
+    ...(raw?.signals === undefined ? {} : { signals: [...raw.signals] }),
+    ...(raw?.metricsEndpointEnv === undefined
+      ? {}
+      : { metricsEndpointEnv: raw.metricsEndpointEnv }),
+    ...(raw?.metricsHeadersEnv === undefined ? {} : { metricsHeadersEnv: raw.metricsHeadersEnv }),
     // A feedback intake carries no default this layer can materialize: whether a store
     // persists and how long it is kept are the declaration itself, so the block is carried
     // through as written rather than filled in.

@@ -246,4 +246,14 @@ async def _stream_request(deps: Deps, event: AnswerTicketRequest) -> tuple[str, 
 def answer_ticket_pipeline() -> Pipeline:
     """The `answer_ticket` pipeline, in the order the spec declares it."""
 
-    return Pipeline.of(_guard_1, customer, handbook, _parallel_1, triage, ranked, _guard_2, answer)
+    return Pipeline.of(
+        _guard_1,
+        customer,
+        handbook,
+        _parallel_1,
+        triage,
+        ranked,
+        _guard_2,
+        answer,
+        name="answer_ticket",
+    )

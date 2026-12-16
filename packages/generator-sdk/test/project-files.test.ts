@@ -44,3 +44,30 @@ describe('a scaffolded project name', () => {
     expect(npmName('***')).toBe('aid-app');
   });
 });
+
+describe('runtime extras in the scaffolded project', () => {
+  function files(extras?: readonly string[]) {
+    const emitted = scaffoldPythonProject({
+      name: 'claims-desk',
+      runtimeVersion: '0.1.200',
+      ...(extras === undefined ? {} : { runtimeExtras: extras }),
+    });
+    return {
+      pyproject: first(emitted.filter((file) => file.path === 'pyproject.toml')).content,
+      requirements: first(emitted.filter((file) => file.path === 'requirements.txt')).content,
+    };
+  }
+
+  it('installs the base runtime alone when no declared feature asks for an extra', () => {
+    const { pyproject, requirements } = files();
+    expect(pyproject).toContain('"aid-runtime-python>=0.1.200,<0.2",');
+    expect(requirements).toContain('aid-runtime-python>=0.1.200,<0.2\n');
+    expect(pyproject).not.toContain('aid-runtime-python[');
+  });
+
+  it('adds normalized, deduplicated extras to both dependency manifests', () => {
+    const { pyproject, requirements } = files(['OTLP', 'identity', 'otlp', 'bad extra']);
+    expect(pyproject).toContain('"aid-runtime-python[identity,otlp]>=0.1.200,<0.2",');
+    expect(requirements).toContain('aid-runtime-python[identity,otlp]>=0.1.200,<0.2\n');
+  });
+});

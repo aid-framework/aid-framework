@@ -200,7 +200,8 @@ function pipedNames(source: string): string[] {
   for (const match of source.matchAll(/Pipeline\.of\(([^)]*)\)/g)) {
     for (const part of (match[1] ?? '').split(',')) {
       const name = part.trim();
-      if (name !== '') names.push(name);
+      // Keyword arguments (`name="answer_ticket"`) are not step functions.
+      if (name !== '' && !name.includes('=')) names.push(name);
     }
   }
   return names;
@@ -373,9 +374,11 @@ describe('the shipped example’s parallel', () => {
     expect(body).toContain('Pipeline.of(_parallel_1_arm_1_1_customer_note)');
     expect(body).toContain('Pipeline.of(_parallel_1_arm_2_1_handbook_note)');
 
-    // Both arms are reachable from the pipeline the route runs, in declared order.
-    expect(answer).toContain(
-      'Pipeline.of(_guard_1, customer, handbook, _parallel_1, triage, ranked, _guard_2, answer)',
+    // Both arms are reachable from the pipeline the route runs, in declared order, and
+    // the factory names the pipeline so its trace span carries the spec's pipeline id.
+    const factory = answer.slice(answer.indexOf('def answer_ticket_pipeline('));
+    expect(factory).toMatch(
+      /Pipeline\.of\(\s*_guard_1,\s*customer,\s*handbook,\s*_parallel_1,\s*triage,\s*ranked,\s*_guard_2,\s*answer,\s*name="answer_ticket",\s*\)/,
     );
 
     // And each arm reads a binding that existed before it: the tool result and the

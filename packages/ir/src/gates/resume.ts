@@ -100,6 +100,16 @@ function checkKeyPlacement(ir: IR, diagnostics: IrDiagnostic[], report: Reporter
   }
   const endpointEnv = ir.observability?.endpointEnv;
   if (endpointEnv !== undefined) credentials.set(endpointEnv, 'the OTLP collector address');
+  const headersEnv = ir.observability?.headersEnv;
+  if (headersEnv !== undefined) credentials.set(headersEnv, 'the OTLP request headers');
+  const metricsEndpointEnv = ir.observability?.metricsEndpointEnv;
+  if (metricsEndpointEnv !== undefined) {
+    credentials.set(metricsEndpointEnv, 'the OTLP metrics collector address');
+  }
+  const metricsHeadersEnv = ir.observability?.metricsHeadersEnv;
+  if (metricsHeadersEnv !== undefined) {
+    credentials.set(metricsHeadersEnv, 'the OTLP metrics request headers');
+  }
   for (const entry of ir.deployments.flatMap((deployment) => deployment.env)) {
     if (entry.secret === true && !credentials.has(entry.name)) {
       credentials.set(entry.name, 'a deployment secret');

@@ -290,6 +290,8 @@ class ModelGateway:
                 cost = spec.cost.cost_usd(usage)
                 record_usage(span, usage)
                 record_cost(span, cost, alias=pinned.alias)
+                span.set_attribute(ATTRIBUTES["response_model"], spec.name)
+                span.set_attribute(ATTRIBUTES["response_finish_reasons"], [finish_reason])
                 record_content(
                     span,
                     input_text=_prompt_text(request),
@@ -366,6 +368,8 @@ class ModelGateway:
                 cost = spec.cost.cost_usd(response.usage)
                 record_usage(span, response.usage)
                 record_cost(span, cost, alias=pinned.alias)
+                span.set_attribute(ATTRIBUTES["response_model"], response.model)
+                span.set_attribute(ATTRIBUTES["response_finish_reasons"], [response.finish_reason])
                 record_content(
                     span,
                     input_text=_prompt_text(request),
@@ -444,6 +448,8 @@ class ModelGateway:
             tracer=get_tracer(self._tracer_name),
         ) as span:
             span.set_attribute("aid.cache.hit", True)
+            span.set_attribute(ATTRIBUTES["response_model"], response.model)
+            span.set_attribute(ATTRIBUTES["response_finish_reasons"], [response.finish_reason])
             if len(attempted) > 1:
                 span.set_attribute(ATTRIBUTES["attempts"], list(attempted))
         return GenerationResult(
@@ -464,6 +470,8 @@ class ModelGateway:
             tracer=get_tracer(self._tracer_name),
         ) as span:
             span.set_attribute("aid.cache.hit", True)
+            span.set_attribute(ATTRIBUTES["response_model"], response.model)
+            span.set_attribute(ATTRIBUTES["response_finish_reasons"], [response.finish_reason])
         text = response.text
         for start in range(0, len(text), _CACHE_CHUNK):
             yield _sse({"delta": text[start : start + _CACHE_CHUNK]})

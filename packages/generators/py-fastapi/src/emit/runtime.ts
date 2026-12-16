@@ -144,8 +144,10 @@ export function emitRuntimeApp(ir: IR): EmittedFile {
         [importFrom('fastapi', ['Request', 'Response'])],
         // Absolute, not relative: the app package is the one `app.main:app` names, and a
         // generated module that reached it by a different path could import a second copy.
+        [importFrom('app.generated.observability', ['install_tracing'])],
         [importFrom('app.main', ['app'])],
       ]),
+      'install_tracing(app)',
       pathsLiteral(paths),
       ping,
       invoke,

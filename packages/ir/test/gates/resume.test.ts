@@ -28,6 +28,7 @@ interface Options {
   tools?: Record<string, unknown>;
   agents?: Record<string, unknown>;
   deployments?: Record<string, unknown>;
+  observability?: Record<string, unknown>;
 }
 
 const TYPES = {
@@ -110,6 +111,7 @@ function document(options: Options = {}): unknown {
   }
   if (options.state !== undefined) doc.state = options.state;
   if (options.deployments !== undefined) doc.deployments = options.deployments;
+  if (options.observability !== undefined) doc.observability = options.observability;
   return doc;
 }
 
@@ -292,6 +294,32 @@ describe('the resume gate', () => {
     expect(outcome.codes).toContain(IR_DIAGNOSTIC_CODES.resumeKeyAlias);
     const alias = only(outcome, IR_DIAGNOSTIC_CODES.resumeKeyAlias);
     expect(alias.message).toContain('provider key for model "m"');
+  });
+
+  it('refuses a signing key that aliases an OTLP transport env variable', () => {
+    const cases = [
+      ['OTEL_HEADERS', 'OTLP request headers'],
+      ['METRICS_ENDPOINT', 'OTLP metrics collector address'],
+      ['METRICS_HEADERS', 'OTLP metrics request headers'],
+    ] as const;
+    for (const [envName, role] of cases) {
+      const outcome = resume({
+        specVersion: '0.41',
+        profile: 'enterprise',
+        state: { kind: 'postgres', urlEnv: 'DATABASE_URL', signingKeyEnv: envName },
+        observability: {
+          trace: true,
+          export: 'otlp',
+          endpointEnv: 'OTEL_EXPORTER_OTLP_ENDPOINT',
+          headersEnv: 'OTEL_HEADERS',
+          metricsEndpointEnv: 'METRICS_ENDPOINT',
+          metricsHeadersEnv: 'METRICS_HEADERS',
+        },
+      });
+      expect(outcome.codes).toContain(IR_DIAGNOSTIC_CODES.resumeKeyAlias);
+      const alias = only(outcome, IR_DIAGNOSTIC_CODES.resumeKeyAlias);
+      expect(alias.message).toContain(role);
+    }
   });
 
   it('reads the agent store over the document store, exactly as the generator does', () => {

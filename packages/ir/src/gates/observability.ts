@@ -48,6 +48,56 @@ export function observabilityExportGate(ir: IR, options: GateOptions): GateResul
 
   const observability = ir.observability;
   const exportsOtlp = observability.export === 'otlp';
+  const signals = observability.signals;
+
+  if (!exportsOtlp) {
+    for (const field of ['headersEnv', 'metricsEndpointEnv', 'metricsHeadersEnv'] as const) {
+      if (observability[field] === undefined) continue;
+      diagnostics.push(
+        report.error({
+          code: IR_DIAGNOSTIC_CODES.exportHeadersWithoutOtlp,
+          message: `the observability gate rejected \`observability.${field}\`: OTLP header and metrics endpoint configuration only applies to \`export: otlp\`, so it would never be read`,
+          path: ['observability', field],
+          hint: 'set `export: otlp` with `endpointEnv` to send telemetry, or remove the OTLP transport field',
+        }),
+      );
+    }
+    if (signals !== undefined) {
+      diagnostics.push(
+        report.error({
+          code: IR_DIAGNOSTIC_CODES.exportSignals,
+          message:
+            'the observability gate rejected `observability.signals`: a signal selection only applies to `export: otlp`, so declaring it while spans stay in-process selects nothing',
+          path: ['observability', 'signals'],
+          hint: 'set `export: otlp` with `endpointEnv`, or remove `signals` to keep the default in-process behavior',
+        }),
+      );
+    }
+  }
+
+  if (exportsOtlp && signals !== undefined) {
+    if (signals.length === 0) {
+      diagnostics.push(
+        report.error({
+          code: IR_DIAGNOSTIC_CODES.exportSignals,
+          message:
+            'the observability gate rejected `observability.signals`: an empty selection exports nothing, so `export: otlp` would install no exporter',
+          path: ['observability', 'signals'],
+          hint: 'include `traces`, `metrics`, or both; omit `signals` to keep the pre-0.41 default of both',
+        }),
+      );
+    } else if (ir.profile === 'enterprise' && !signals.includes('traces')) {
+      diagnostics.push(
+        report.error({
+          code: IR_DIAGNOSTIC_CODES.exportSignals,
+          message:
+            'the observability gate rejected `observability.signals`: profile enterprise promises an audit trail of spans, but `traces` is not selected',
+          path: ['observability', 'signals'],
+          hint: 'include `traces` in `signals`; metrics may still be sent to a separate endpoint with `metricsEndpointEnv`',
+        }),
+      );
+    }
+  }
 
   if (exportsOtlp && !observability.trace) {
     diagnostics.push(
@@ -270,6 +320,19 @@ export function alertsGate(ir: IR, options: GateOptions): GateResult {
         message: `the alerts gate rejected this document: ${alerts.length} alert(s) are declared, but observability exports ${declared}, so no collector derives the series they watch and every alarm would report no data forever`,
         path: ['observability', 'alerts'],
         hint: 'add `export: otlp` and `endpointEnv: OTEL_EXPORTER_OTLP_ENDPOINT` so the generated app publishes the series, or remove the alerts block',
+      }),
+    );
+    return { diagnostics, suppressed: NO_SUPPRESSIONS };
+  }
+
+  const signals = ir.observability.signals ?? ['traces', 'metrics'];
+  if (!signals.includes('metrics')) {
+    diagnostics.push(
+      report.error({
+        code: IR_DIAGNOSTIC_CODES.exportSignals,
+        message: `the alerts gate rejected this document: ${alerts.length} alert(s) are declared, but observability.signals excludes metrics, so no collector receives the series they watch and every alarm would report no data forever`,
+        path: ['observability', 'signals'],
+        hint: 'include `metrics` in `signals` and name a metrics-capable endpoint with `metricsEndpointEnv` if traces go to a trace-only backend, or remove the alerts block',
       }),
     );
     return { diagnostics, suppressed: NO_SUPPRESSIONS };

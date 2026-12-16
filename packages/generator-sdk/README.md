@@ -65,7 +65,7 @@ in prose.
 | --- | --- |
 | `runtime` | The runtime the output is paired with, e.g. `py-fastapi` |
 | `orchestration` | `ORCHESTRATIONS` |
-| `tracingBackend` | `TRACING_BACKENDS`, e.g. `otel-genai` |
+| `tracing` | `TRACING_BACKENDS`, e.g. `otel-genai` |
 | `structuredOutput` | `STRUCTURED_OUTPUTS`, e.g. `zod`, `pydantic` |
 
 Validation returns diagnostics, never thrown exceptions, in the same compiler-style shape as

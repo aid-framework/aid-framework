@@ -27,12 +27,16 @@ skill tools (the adapter's allow-list makes them unreachable, and they are not
 enabled here), streaming (the gateway serves SSE for the HTTP layer, but the
 deepagents engine consumes request/response through ``agenerate``/``ainvoke`` and
 never an SSE byte stream, so the adapter's ``_astream`` keeps raising rather than
-buffering into a non-stream), and LangSmith (our OTel
-spans are the required trace; LangSmith is absent and off).
+buffering into a non-stream), and LangSmith as a native integration (our OTel spans
+are the trace; a process that sets ``LANGSMITH_TRACING`` also gets the harness's own
+LangSmith spans, so startup warns once about the duplicate rather than silently
+emitting two trees).
 """
 
 from __future__ import annotations
 
+import logging
+import os
 from typing import TYPE_CHECKING, Any
 
 from deepagents import create_deep_agent
@@ -58,6 +62,38 @@ if TYPE_CHECKING:
     from aid_runtime.agents.loop import AgentRuntime
 
 __all__ = ["DeepAgentsEngine"]
+
+_logger = logging.getLogger(__name__)
+
+#: Tracks whether the duplicate-tracing warning has already been logged in this process.
+_LANGSMITH_WARNING_STATE = {"emitted": False}
+
+
+def _warn_if_langsmith_tracing_enabled() -> None:
+    """Warn once when the harness's own LangSmith tracing is switched on.
+
+    The Deep Agents graph is built on LangChain/LangGraph, which starts emitting its own
+    LangSmith spans when ``LANGSMITH_TRACING`` (or the legacy ``LANGCHAIN_TRACING_V2``) is
+    truthy. That runs beside AID's OpenTelemetry spans and produces two traces for one
+    run. AID's traffic goes through :class:`GatewayChatModel`, which records the model
+    calls; the LangSmith spans are therefore duplicates, not a missing integration. The
+    warning names only the variable, never a key or endpoint.
+    """
+    if _LANGSMITH_WARNING_STATE["emitted"]:
+        return
+    enabled = any(
+        os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+        for name in ("LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2")
+    )
+    if not enabled:
+        return
+    _LANGSMITH_WARNING_STATE["emitted"] = True
+    _logger.warning(
+        "LANGSMITH_TRACING or LANGCHAIN_TRACING_V2 is enabled while running a Deep Agents "
+        "backend: the harness will emit LangSmith spans in addition to AID's OpenTelemetry "
+        "spans, duplicating each run. Unset it and export the AID spans over OTLP instead."
+    )
+
 
 #: Graph super-steps one model call can cost, used to size the recursion limit from
 #: the agent's ``maxSteps``. The adapter's call counter is the real ceiling; this is
@@ -110,6 +146,7 @@ class DeepAgentsEngine:
         span: Span,
     ) -> _Outcome:
         """Run ``frame`` to a stop condition on the harness, reported in our terms."""
+        _warn_if_langsmith_tracing_enabled()
         agent = frame.agent
         check_engine(agent)
         if not frame.input_checked:

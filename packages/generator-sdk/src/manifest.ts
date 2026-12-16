@@ -50,7 +50,7 @@ export type Orchestration = (typeof ORCHESTRATIONS)[number];
 export const STRUCTURED_OUTPUTS = ['pydantic', 'instructor', 'zod'] as const;
 export type StructuredOutput = (typeof STRUCTURED_OUTPUTS)[number];
 
-export const TRACING_BACKENDS = ['otel-genai', 'langfuse', 'langsmith'] as const;
+export const TRACING_BACKENDS = ['otel-genai'] as const;
 export type TracingBackend = (typeof TRACING_BACKENDS)[number];
 
 export interface EmitsAgainst {

@@ -89,6 +89,20 @@ def test_framework_specific_attributes_stay_out_of_the_genai_namespace() -> None
         "aid.guardrail.policies",
         "aid.input.text",
         "aid.output.text",
+        "aid.content.truncated",
+        "aid.content.truncated.fields",
+        "aid.tool.status",
+        "aid.pipeline.id",
+        "aid.pipeline.step",
+        "aid.pipeline.stop_reason",
+        "aid.pipeline.status",
+        "aid.retriever.id",
+        "aid.retrieval.top_k",
+        "aid.retrieval.items",
+        "aid.retrieval.doc_ids",
+        "http.request.method",
+        "http.route",
+        "http.response.status_code",
     }
 
 

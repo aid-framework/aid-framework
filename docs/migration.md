@@ -945,24 +945,51 @@ same; what changed is that one of them can now be honoured.
 
 ### What you have to do
 
-If you generate with **py-fastapi** and declare `export: otlp`, add one line to your own entrypoint:
+If you generate with **py-fastapi** and declare `export: otlp`, wire the generated helpers into
+your own entrypoint. The current scaffold and examples use `start_observability()` together with
+the middleware and the lifespan flush:
 
 ```python
-from app.generated.observability import tracing_export_status
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
-tracing_export_status("support-copilot")
+from fastapi import FastAPI
+from app.generated.observability import (
+    install_tracing,
+    shutdown_observability,
+    start_observability,
+)
+
+start_observability("support-copilot")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    yield
+    shutdown_observability()
+
+
+app = FastAPI(lifespan=lifespan)
+install_tracing(app)
 ```
 
-Then install the extra, which is a separate dependency because not every deployment exports:
+Older projects that already call `tracing_export_status()` keep working; the per-signal helpers
+are still emitted. `start_observability()` calls both, `install_tracing()` makes every request one
+server span with W3C trace context, and `shutdown_observability()` flushes buffered spans and
+metrics. New scaffolds also derive the runtime extras the declared gates need into both
+`pyproject.toml` and `requirements.txt` (`aid-runtime-python[otlp]`, plus `[identity]` for
+`verifiedBy: aid`); older scaffolds get a `cli/runtime-extra-missing` warning from `aid doctor`
+until the requirement is edited by hand:
 
 ```console
 pip install "aid-runtime-python[otlp]"
 ```
 
-Regenerating does not write that line and does not need to: the ASGI entrypoint is yours. That is
-the ownership boundary holding, not a gap — the generator emits the call *shape*, your `main.py`
-makes the call. If you never call it, nothing is installed and behaviour is exactly what it was
-before 0.1.150.
+Regenerating does not write those calls and does not need to: the ASGI entrypoint is yours. That
+is the ownership boundary holding, not a gap — the generator emits the call *shapes*, your
+`main.py` makes the calls. `aid doctor` warns about a missing startup helper, shutdown flush,
+runtime extra or environment-variable name. If you never call the helpers, nothing is installed
+and behaviour is exactly what it was before 0.1.150.
 
 If you generate with **ts-vercel** and declare `export: otlp`, the build now refuses. Two ways out,
 and the diagnostic names both: generate the document with py-fastapi, or declare `export: none`

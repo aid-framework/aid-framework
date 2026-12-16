@@ -675,6 +675,25 @@
           "type": "string",
           "description": "The name of the environment variable holding the collector address, never the address itself."
         },
+        "headersEnv": {
+          "type": "string",
+          "description": "The name of the environment variable holding OTLP/HTTP request headers, never the headers themselves."
+        },
+        "signals": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["traces", "metrics"] },
+          "description": "OTLP signals to install. Absent means both, preserving pre-0.41 behavior."
+        },
+        "metricsEndpointEnv": {
+          "type": "string",
+          "description": "The name of the environment variable holding a separate metrics endpoint, falling back to endpointEnv."
+        },
+        "metricsHeadersEnv": {
+          "type": "string",
+          "description": "The name of the environment variable holding separate metrics headers, falling back to headersEnv."
+        },
         "feedback": {
           "$ref": "#/$defs/feedback",
           "description": "The feedback intake. Declared once for the process, so a pipeline never carries one; absent unless a document declared it."

@@ -18,8 +18,11 @@ import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
+from opentelemetry.trace import Status, StatusCode
+
 from aid_runtime.concurrency import ConcurrencyLimiter
 from aid_runtime.errors import ToolArgumentError, ToolExecutionError, ToolNotFoundError
+from aid_runtime.tracing import ATTRIBUTES, record_exception, tool_span
 from aid_runtime.types import ToolCall, ToolDefinition, ToolResult
 
 __all__ = ["Tool", "ToolExecutor"]
@@ -138,21 +141,28 @@ class ToolExecutor:
             return await self._execute(call)
 
     async def _execute(self, call: ToolCall) -> ToolResult:
-        tool = self._get(call.name)
-        problems = validate_arguments(tool.definition.parameters, call.arguments)
-        if problems:
-            return ToolResult.from_error(
-                call, f"invalid arguments: {'; '.join(problems)} -- {json.dumps(call.arguments)}"
-            )
-        try:
-            value = await _invoke(tool.handler, call.arguments)
-        except Exception as exc:
-            if self._strict:
-                raise ToolExecutionError(
-                    f"tool {call.name!r} raised {type(exc).__name__}: {exc}"
-                ) from exc
-            return ToolResult.from_error(call, f"{type(exc).__name__}: {exc}")
-        return ToolResult.from_value(call, value)
+        with tool_span(call.name, call_id=call.id) as span:
+            tool = self._get(call.name)
+            problems = validate_arguments(tool.definition.parameters, call.arguments)
+            if problems:
+                span.set_attribute(ATTRIBUTES["tool_status"], "error")
+                span.set_status(Status(StatusCode.ERROR, "invalid tool arguments"))
+                return ToolResult.from_error(
+                    call,
+                    f"invalid arguments: {'; '.join(problems)} -- {json.dumps(call.arguments)}",
+                )
+            try:
+                value = await _invoke(tool.handler, call.arguments)
+            except Exception as exc:
+                span.set_attribute(ATTRIBUTES["tool_status"], "error")
+                if self._strict:
+                    raise ToolExecutionError(
+                        f"tool {call.name!r} raised {type(exc).__name__}: {exc}"
+                    ) from exc
+                record_exception(span, exc)
+                return ToolResult.from_error(call, f"{type(exc).__name__}: {exc}")
+            span.set_attribute(ATTRIBUTES["tool_status"], "ok")
+            return ToolResult.from_value(call, value)
 
     async def execute_all(self, calls: Iterable[ToolCall]) -> tuple[ToolResult, ...]:
         """Run calls in order, each independent of the others' outcome."""

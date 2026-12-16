@@ -94,6 +94,7 @@ export const SUPPORTED_SPEC_VERSIONS = [
   '0.38',
   '0.39',
   '0.40',
+  '0.41',
 ] as const;
 
 export type SpecVersion = (typeof SUPPORTED_SPEC_VERSIONS)[number];
@@ -231,6 +232,15 @@ export const FEEDBACK_MIN_VERSION: SpecVersion = '0.28';
  * that has them.
  */
 export const ALERTS_MIN_VERSION: SpecVersion = '0.30';
+
+/**
+ * The first spec version that accepts the OTLP transport configuration nested inside
+ * `observability`: `headersEnv`, `signals`, `metricsEndpointEnv` and `metricsHeadersEnv`.
+ * Reading them as absent in an older document would silently send traces-only backends
+ * to `/v1/metrics`, drop the credentials a header variable names, or ignore a declared
+ * signal split, so a pre-0.41 document that declares one is refused at the field path.
+ */
+export const OBSERVABILITY_EXPORT_CONFIG_MIN_VERSION: SpecVersion = '0.41';
 
 /**
  * The first spec version that accepts the trajectory metrics: `step-count`,
@@ -803,6 +813,7 @@ function scopeDiagnostics(
   agentEvalTargetDiagnostics(spec, diagnostics, reported);
   feedbackVersionDiagnostics(spec, diagnostics, reported);
   alertsVersionDiagnostics(spec, diagnostics, reported);
+  observabilityExportConfigVersionDiagnostics(spec, diagnostics, reported);
   evalPromotionVersionDiagnostics(spec, diagnostics, reported);
   trajectoryMetricVersionDiagnostics(spec, diagnostics, reported);
   resumeSigningVersionDiagnostics(spec, diagnostics, reported);
@@ -1650,6 +1661,44 @@ function alertsVersionDiagnostics(
     }),
   );
   reported.add(JSON.stringify(['observability', 'alerts']));
+}
+
+/**
+ * Spec 0.41 added four OTLP transport fields nested inside `observability`. None is a
+ * section of its own, so `SECTION_MIN_VERSION` cannot see them. A document below 0.41 that
+ * declares one is refused at the field path rather than having it dropped: a silently
+ * dropped `signals: [traces]` would post metrics to a trace-only vendor, and a dropped
+ * `headersEnv` would leave the exporter unauthenticated.
+ */
+function observabilityExportConfigVersionDiagnostics(
+  spec: Record<string, unknown>,
+  diagnostics: Diagnostic[],
+  reported: Set<string>,
+): void {
+  const declared = typeof spec.specVersion === 'string' ? spec.specVersion : undefined;
+  const known =
+    declared !== undefined && (SUPPORTED_SPEC_VERSIONS as readonly string[]).includes(declared);
+  if (declared === undefined || !known) return;
+  if (specVersionAtLeast(declared, OBSERVABILITY_EXPORT_CONFIG_MIN_VERSION)) return;
+  const observability = asRecord(spec.observability);
+  for (const field of [
+    'headersEnv',
+    'signals',
+    'metricsEndpointEnv',
+    'metricsHeadersEnv',
+  ] as const) {
+    if (!(field in observability)) continue;
+    const path = ['observability', field];
+    diagnostics.push(
+      errorDiagnostic({
+        code: DIAGNOSTIC_CODES.notSupported,
+        message: `'observability.${field}' requires specVersion ${OBSERVABILITY_EXPORT_CONFIG_MIN_VERSION}, but this specification declares version ${declared}`,
+        path,
+        hint: `set specVersion: "${OBSERVABILITY_EXPORT_CONFIG_MIN_VERSION}"; a document that declares none of the OTLP transport fields is unchanged`,
+      }),
+    );
+    reported.add(JSON.stringify(path));
+  }
 }
 
 /**

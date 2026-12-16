@@ -949,22 +949,50 @@ rather than promised this, because the agent runner re-sends a transcript it ass
 emitted code can take a value back out of a string it was handed; the refusal names the fields and
 the route that can keep the guarantee, which is serving the same work through a pipeline.
 
-With py-fastapi the spans actually leave. `aid gen` emits `tracing_export_status()` into
-`app/generated/observability.py`, and your own `main.py` calls it once at startup:
+With py-fastapi the spans actually leave. `aid gen` emits `start_observability()`,
+`install_tracing()` and `shutdown_observability()` into `app/generated/observability.py`, and your
+own `main.py` wires them into startup, request handling and the lifespan:
 
 ```python
-from app.generated.observability import tracing_export_status
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
-tracing_export_status("support-copilot")
+from fastapi import FastAPI
+from app.generated.observability import (
+    install_tracing,
+    shutdown_observability,
+    start_observability,
+)
+
+start_observability("support-copilot")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    yield
+    shutdown_observability()
+
+
+app = FastAPI(lifespan=lifespan)
+install_tracing(app)
 ```
 
-That installs an OTLP/HTTP exporter over a batched processor, reading the address from the variable
-`endpointEnv` names. Install the extra to get it — `pip install "aid-runtime-python[otlp]"` — since
-not every deployment exports. Nothing is installed on import and nothing is installed if you never
-call it, so embedding AID does not decide telemetry for you; the call is in your entrypoint because
-the entrypoint is yours. `ts-vercel` records spans but installs no exporter, so it refuses
-`export: otlp` with `observability-export-unsupported` rather than accept a destination nothing is
-sent to.
+`start_observability()` installs OTLP/HTTP exporters over batched processors for the selected
+signals, reading the address from the variable `endpointEnv` names and optional request headers
+from the variable `headersEnv` names (a name, never a credential value). Spec 0.41's `signals`
+selects `traces` and/or `metrics`; a trace-only backend such as LangSmith or Langfuse sets
+`signals: [traces]`, and `metricsEndpointEnv`/`metricsHeadersEnv` can give metrics a separate
+destination and credentials. `install_tracing(app)` makes every request one SERVER span sharing
+W3C trace ids with the local JSONL sink, and `shutdown_observability()` flushes buffered telemetry
+at exit. The scaffold derives the needed runtime extras into the project metadata —
+`aid-runtime-python[otlp]`, plus `[identity]` when `identity.verifiedBy: aid` — and `aid doctor`
+warns about a missing startup helper, shutdown flush, extra or unset environment-variable name.
+Nothing is installed on import and nothing is installed if you never call the helpers, so embedding
+AID does not decide telemetry for you; the calls are in your entrypoint because the entrypoint is
+yours. `ts-vercel` records spans but installs no exporter, so it refuses `export: otlp` with
+`observability-export-unsupported` rather than accept a destination nothing is sent to. The
+[exporter walkthrough](./walkthroughs/otel-exporter.md) has complete LangSmith and Langfuse OTLP
+recipes.
 
 The same block declares who should be woken up. An `alerts` entry names a metric, a window, a
 reduction and a threshold, and the deploy plan turns each one into a real alarm resource:
@@ -994,10 +1022,12 @@ Those four are recorded, not assumed. `aid-runtime-python` writes all of them: a
 guardrail or an exhausted ceiling publishes what it spent before the refusal propagates, and an
 eval suite publishes one `eval.cost` and one `eval.latency.p95` sample per case per run under the
 eval id the spec declares. They leave by the same `export` switch as the spans — `aid gen` emits
-`metrics_export_status()` beside `tracing_export_status()`, and `configure_metrics()` installs the
-OTLP/HTTP reader — so an alarm filters on the same eval the spec names. An alarm over a series this
-build cannot record is refused by `ir/alerts-unproduced` instead of shipping an alarm that would
-never fire; `ts-vercel` records none of the four and so refuses all of them.
+`metrics_export_status()` beside `tracing_export_status()` and `start_observability()` installs
+both selected signals — so an alarm filters on the same eval the spec names. A trace-only
+`signals: [traces]` document installs no metric exporter and posts nothing to `/v1/metrics`; an
+alert requires `metrics` to remain selected. An alarm over a series this build cannot record is
+refused by `ir/alerts-unproduced` instead of shipping an alarm that would never fire; `ts-vercel`
+records none of the four and so refuses all of them.
 
 What comes out:
 

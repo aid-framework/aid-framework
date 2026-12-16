@@ -44,11 +44,23 @@ const PYTHON_DEV_DEPENDENCIES = [
 
 /** The runtime dependencies, stated once so `requirements.txt` cannot disagree with them. */
 function pythonRuntimeDependencies(profile: PythonProjectProfile): string[] {
+  const extras = pythonRuntimeExtras(profile);
+  const specifier = extras.length === 0 ? '' : `[${extras.join(',')}]`;
   return [
-    `aid-runtime-python${pythonRuntimeRange(profile.runtimeVersion)}`,
+    `aid-runtime-python${specifier}${pythonRuntimeRange(profile.runtimeVersion)}`,
     'fastapi>=0.115,<1',
     'uvicorn>=0.30,<1',
   ];
+}
+
+/** Normalized, sorted optional extras the project's runtime install must include. */
+function pythonRuntimeExtras(profile: PythonProjectProfile): string[] {
+  const extras = new Set<string>();
+  for (const raw of profile.runtimeExtras ?? []) {
+    const normalized = raw.trim().toLowerCase();
+    if (/^[a-z0-9][a-z0-9-]*$/.test(normalized)) extras.add(normalized);
+  }
+  return [...extras].sort();
 }
 
 export interface PythonProjectProfile {
@@ -57,6 +69,13 @@ export interface PythonProjectProfile {
   description?: string;
   /** The `aid-runtime-python` release this generator writes code against. */
   runtimeVersion: string;
+  /**
+   * Runtime extras the declared features need (`otlp` for export, `identity` for a
+   * generated verifier). They become `aid-runtime-python[otlp,identity]` in both the
+   * pyproject dependency and requirements.txt, so a declared feature's dependency is
+   * present in the image instead of reported missing at startup.
+   */
+  runtimeExtras?: readonly string[];
 }
 
 export interface TypeScriptProjectProfile {

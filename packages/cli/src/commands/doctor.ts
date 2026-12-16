@@ -35,9 +35,18 @@ import {
   type RegenerationSink,
 } from '@aid-framework/generator-sdk';
 import type { IR } from '@aid-framework/ir';
-import { knowledgeBaseEnvName } from '@aid-framework/ir';
+import {
+  generatesVerifier,
+  IDENTITY_GENERATED_MIN_VERSION,
+  knowledgeBaseEnvName,
+} from '@aid-framework/ir';
 import type { Severity } from '@aid-framework/spec';
-import { countBySeverity, hasErrors, sortDiagnostics } from '@aid-framework/spec';
+import {
+  countBySeverity,
+  hasErrors,
+  sortDiagnostics,
+  specVersionAtLeast,
+} from '@aid-framework/spec';
 
 import type { CliContext } from '../context.js';
 import type { CliDiagnostic } from '../diagnostics.js';
@@ -177,48 +186,195 @@ function provenanceDiagnostics(
 }
 
 /**
- * An alarm is only an alarm if something publishes the series beneath it.
+ * An alarm is only an alarm if something publishes the series beneath it, and `export: otlp`
+ * only leaves the process when the entrypoint calls a starter.
  *
  * `observability.alerts` is checked at build time against the series the plan derives, so a
  * document cannot name a measurement the generated runtime never writes. What no gate can
- * see is the other end of that promise. `aid gen` emits `metrics_export_status()` into the
- * generated tree, but the call that installs the meter lives in the entrypoint, and the
- * entrypoint belongs to the developer -- the generator says so in the docstring beside the
- * function and then has to trust it. An entrypoint that installed only the tracer serves
- * normally, publishes no series, and every alarm over it reports no data, which is the one
- * failure that reads as healthy on a dashboard.
+ * see is the other end of that promise. `aid gen` emits the starter helpers into the
+ * generated tree, but the calls live in the entrypoint, which belongs to the developer --
+ * the generator says so in the docstring beside each helper and then has to trust it. An
+ * entrypoint that installed only the tracer serves normally, publishes no series, and every
+ * alarm over it reports no data. An entrypoint that never calls a starter drops its spans in
+ * process, and one that never calls the shutdown helper loses buffered telemetry on exit.
  *
- * So this asks the one question the plan cannot: did the application make the call. It is a
- * warning rather than an error because the tree is exactly what the spec asked for -- the
- * missing line is in a file AID does not own, and `aid gen` could not add it without taking
- * that file. A target with no entrypoint of its own has nowhere to make the call from and
- * cannot accept an alert in the first place, so it is not guessed at here.
+ * So this asks the questions the plan cannot: did the application make the calls. They are
+ * warnings rather than errors because the tree is exactly what the spec asked for -- the
+ * missing lines are in a file AID does not own, and `aid gen` could not add them without
+ * taking that file. A target with no entrypoint of its own has nowhere to make the calls
+ * from and cannot accept an alert in the first place, so it is not guessed at here.
  */
-function metricsInstallDiagnostics(
+function observabilityInstallDiagnostics(
   target: Target,
   ir: IR,
   sink: RegenerationSink,
 ): CliDiagnostic[] {
-  const alerts = ir.observability?.alerts ?? [];
-  if (alerts.length === 0) return [];
+  const observability = ir.observability;
+  const exportOtlp = observability?.export === 'otlp';
+  const alerts = observability?.alerts ?? [];
+  if (!exportOtlp && alerts.length === 0) return [];
   if (target.dev.kind !== 'asgi') return [];
 
   const entry = target.dev.entry;
   const entrypoint = sink.read(entry);
   // An absent entrypoint is a fact about the tree, which the tree check already reports; the
-  // question here is about a file that exists and does not call the meter.
+  // question here is about a file that exists and does not make the calls.
   if (entrypoint === undefined) return [];
-  if (entrypoint.includes('metrics_export_status(')) return [];
 
-  const metrics = [...new Set(alerts.map((alert) => alert.metric))].sort();
-  return [
-    cliWarning({
-      code: CLI_DIAGNOSTIC_CODES.metricsUninstalled,
-      message: `"${entry}" never calls \`metrics_export_status()\`, so the ${alerts.length} alert${alerts.length === 1 ? '' : 's'} this document declares watch ${metrics.length === 1 ? 'a series' : 'series'} nothing publishes: ${metrics.join(', ')}.`,
-      path: [],
-      hint: `Call \`metrics_export_status("<service-name>")\` beside \`tracing_export_status(...)\` at startup. \`aid gen\` writes it into "${target.generatedDir}/observability.py" and cannot make the call itself, because the entrypoint is yours.`,
-    }),
-  ];
+  const signals = observability?.signals ?? ['traces', 'metrics'];
+  const usesStart = entrypoint.includes('start_observability(');
+  const usesTraces = entrypoint.includes('tracing_export_status(') || usesStart;
+  const usesMetrics = entrypoint.includes('metrics_export_status(') || usesStart;
+  const usesShutdown = entrypoint.includes('shutdown_observability(');
+  const diagnostics: CliDiagnostic[] = [];
+
+  if (exportOtlp && signals.includes('traces') && !usesTraces) {
+    diagnostics.push(
+      cliWarning({
+        code: CLI_DIAGNOSTIC_CODES.tracingUninstalled,
+        message: `"${entry}" never calls \`tracing_export_status()\` or \`start_observability()\`, so the spans \`export: otlp\` declares stay in-process and are dropped.`,
+        path: [],
+        hint: `Call \`start_observability("<service-name>")\` at startup, or call \`tracing_export_status(...)\` beside the metrics starter. \`aid gen\` writes it into "${target.generatedDir}/observability.py" and cannot make the call itself, because the entrypoint is yours.`,
+      }),
+    );
+  }
+
+  const alertsTracked = alerts.length > 0;
+  const metricsExpected = (exportOtlp && signals.includes('metrics')) || alertsTracked;
+  if (metricsExpected && !usesMetrics) {
+    const metrics = [...new Set(alerts.map((alert) => alert.metric))].sort();
+    const message =
+      alerts.length > 0
+        ? `"${entry}" never calls \`metrics_export_status()\` or \`start_observability()\`, so the ${alerts.length} alert${alerts.length === 1 ? '' : 's'} this document declares watch ${metrics.length === 1 ? 'a series' : 'series'} nothing publishes: ${metrics.join(', ')}.`
+        : `"${entry}" never calls \`metrics_export_status()\` or \`start_observability()\`, so the cost and latency series \`export: otlp\` declares are never published.`;
+    diagnostics.push(
+      cliWarning({
+        code: CLI_DIAGNOSTIC_CODES.metricsUninstalled,
+        message,
+        path: [],
+        hint: `Call \`start_observability("<service-name>")\` at startup, or call \`metrics_export_status(...)\` beside \`tracing_export_status(...)\`. \`aid gen\` writes them into "${target.generatedDir}/observability.py" and cannot make the call itself, because the entrypoint is yours.`,
+      }),
+    );
+  }
+
+  if (exportOtlp && !usesShutdown) {
+    diagnostics.push(
+      cliWarning({
+        code: CLI_DIAGNOSTIC_CODES.observabilityShutdownMissing,
+        message: `"${entry}" never calls \`shutdown_observability()\`, so buffered spans and metrics can be lost when the process exits.`,
+        path: [],
+        hint: `Call \`shutdown_observability(timeout_ms=5000)\` from the app's lifespan or shutdown hook. \`aid gen\` writes it into "${target.generatedDir}/observability.py" and cannot make the call itself, because the lifecycle is yours.`,
+      }),
+    );
+  }
+
+  return diagnostics;
+}
+
+/**
+ * The environment variable names an `export: otlp` document needs, without reading values.
+ *
+ * The trace endpoint and headers are required when traces are selected; the metrics side
+ * uses its own endpoint/headers when declared and otherwise falls back to the trace ones.
+ * Listing names lets a deployer see what must be configured without any value ever reaching
+ * a diagnostic or log line.
+ */
+function requiredObservabilityEnvNames(ir: IR): string[] {
+  const observability = ir.observability;
+  if (observability?.export !== 'otlp') return [];
+  const signals = observability.signals ?? ['traces', 'metrics'];
+  const names = new Set<string>();
+  if (signals.includes('traces')) {
+    if (observability.endpointEnv !== undefined) names.add(observability.endpointEnv);
+    if (observability.headersEnv !== undefined) names.add(observability.headersEnv);
+  }
+  if (signals.includes('metrics')) {
+    const endpoint = observability.metricsEndpointEnv ?? observability.endpointEnv;
+    if (endpoint !== undefined) names.add(endpoint);
+    const headers = observability.metricsHeadersEnv ?? observability.headersEnv;
+    if (headers !== undefined) names.add(headers);
+  }
+  return [...names].sort();
+}
+
+/**
+ * Warn for each required observability variable this environment leaves unset.
+ *
+ * Only names are reported. Whether a variable is set is enough to warn about; its value is
+ * never read into a message, so a token cannot leak through `aid doctor --json` or a CI log.
+ */
+function observabilityEnvDiagnostics(ir: IR): CliDiagnostic[] {
+  return requiredObservabilityEnvNames(ir)
+    .filter((name) => (process.env[name] ?? '').trim() === '')
+    .map((name) =>
+      cliWarning({
+        code: CLI_DIAGNOSTIC_CODES.observabilityEnvMissing,
+        message: `Observability environment variable "${name}" is not set in this environment, so telemetry startup will report it missing.`,
+        path: [],
+        hint: `Set \`${name}\` to the collector value for this environment before starting the service. Its value is never printed by aid.`,
+      }),
+    );
+}
+
+/** The runtime extras a document's declared features require, with the feature each serves. */
+function requiredRuntimeExtras(ir: IR): { extra: string; feature: string }[] {
+  const required: { extra: string; feature: string }[] = [];
+  if (ir.observability?.export === 'otlp') {
+    required.push({ extra: 'otlp', feature: 'observability.export: otlp' });
+  }
+  const verifiesWithAid =
+    specVersionAtLeast(ir.specVersion, IDENTITY_GENERATED_MIN_VERSION) &&
+    ir.deployments.some((deployment) => generatesVerifier(deployment.identity));
+  if (verifiesWithAid) {
+    required.push({ extra: 'identity', feature: 'identity.verifiedBy: aid' });
+  }
+  return required;
+}
+
+/** Extras named on any `aid-runtime-python[...]` requirement in a dependency file. */
+function declaredRuntimeExtras(content: string): Set<string> {
+  const extras = new Set<string>();
+  for (const match of content.matchAll(/aid-runtime-python(?:\[([^\]]*)\])?/g)) {
+    for (const extra of (match[1] ?? '').split(',')) {
+      const normalized = extra.trim().toLowerCase();
+      if (normalized !== '') extras.add(normalized);
+    }
+  }
+  return extras;
+}
+
+/**
+ * Warn when a declared feature's runtime extra is absent from project dependency metadata.
+ *
+ * The Python project scaffold is write-once, so a tree generated before extras were derived
+ * still installs the base runtime package alone. The image builds from `pyproject.toml` and
+ * local installs may use `requirements.txt`; both are checked when present. The feature is
+ * named so the fix is an edit to the dependency, not a guess about why startup reported
+ * `exporter-not-installed`.
+ */
+function runtimeExtraDiagnostics(ir: IR, sink: RegenerationSink): CliDiagnostic[] {
+  const required = requiredRuntimeExtras(ir);
+  if (required.length === 0) return [];
+  const diagnostics: CliDiagnostic[] = [];
+  for (const file of ['pyproject.toml', 'requirements.txt']) {
+    const content = sink.read(file);
+    if (content === undefined) continue;
+    const declared = declaredRuntimeExtras(content);
+    const missing = required.filter((entry) => !declared.has(entry.extra));
+    if (missing.length === 0) continue;
+    const wanted = required.map((entry) => entry.extra).join(',');
+    diagnostics.push(
+      cliWarning({
+        code: CLI_DIAGNOSTIC_CODES.runtimeExtraMissing,
+        message: `"${file}" does not install the runtime extra${missing.length === 1 ? '' : 's'} ${missing
+          .map((entry) => `[${entry.extra}] (needed by ${entry.feature})`)
+          .join(', ')}.`,
+        path: [],
+        hint: `Edit the aid-runtime-python dependency in "${file}" to \`aid-runtime-python[${wanted}]\` (keeping its version range). Scaffold files are written once and never overwritten by \`aid gen\`.`,
+      }),
+    );
+  }
+  return diagnostics;
 }
 
 export function doctor(context: CliContext, options: DoctorOptions): CommandOutcome {
@@ -282,7 +438,9 @@ export function doctor(context: CliContext, options: DoctorOptions): CommandOutc
   }
 
   if (compiled?.ok === true) {
-    diagnostics.push(...metricsInstallDiagnostics(target, compiled.ir, sink));
+    diagnostics.push(...observabilityInstallDiagnostics(target, compiled.ir, sink));
+    diagnostics.push(...observabilityEnvDiagnostics(compiled.ir));
+    diagnostics.push(...runtimeExtraDiagnostics(compiled.ir, sink));
   }
 
   let facts: TreeFacts | undefined;
@@ -365,6 +523,11 @@ export function doctor(context: CliContext, options: DoctorOptions): CommandOutc
     texts.push('tree: not checked, the manifest could not be read');
   }
 
+  const requiredEnv = compiled?.ok === true ? requiredObservabilityEnvNames(compiled.ir) : [];
+  if (requiredEnv.length > 0) {
+    texts.push(`observability: required environment variables: ${requiredEnv.join(', ')}`);
+  }
+
   // Ingestion is asynchronous, and the CLI holds no cloud credential: signing a
   // describe call here would be a second auth path, which is the thing §6 of the plan
   // refuses. So this reports what the plan knows -- the engine and the name the runtime
@@ -393,6 +556,7 @@ export function doctor(context: CliContext, options: DoctorOptions): CommandOutc
       },
       specOk,
       counts: finalCounts,
+      ...(requiredEnv.length === 0 ? {} : { observability: { requiredEnv } }),
       ...(bases.length === 0
         ? {}
         : {
