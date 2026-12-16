@@ -12,16 +12,6 @@ from typing import Any
 import pytest
 
 import aid_runtime
-from aid_runtime import archive
-from aid_runtime.archive import (
-    ARCHIVE_SCHEMA,
-    DEFAULT_URI_ENV,
-    archive_enabled,
-    archive_export_status,
-    configure_archive,
-    sample_trace,
-    shutdown_archive,
-)
 from aid_runtime.local_trace import local_trace_enabled
 from aid_runtime.telemetry import shutdown_observability
 from aid_runtime.tracing import (
@@ -39,23 +29,21 @@ def _reset_observability(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.delenv("AID_TRACE_DIR", raising=False)
     configure_content_policy(content=None, max_chars=None)
     yield
-    shutdown_archive(2000)
+    aid_runtime.archive.shutdown_archive(2000)
     configure_content_policy(content=None, max_chars=None)
-    archive._WRITER = None
-    archive._LAST_STATUS = None
-    archive._LAST_SHUTDOWN = None
+    aid_runtime.archive._STATE.reset()
 
 
 def _configure(tmp_path: Path, **overrides: Any) -> Any:
     import os
 
     root = Path(overrides.pop("root", tmp_path / "archive"))
-    uri_env = str(overrides.pop("uri_env", DEFAULT_URI_ENV))
+    uri_env = str(overrides.pop("uri_env", aid_runtime.archive.DEFAULT_URI_ENV))
     overrides.setdefault("spool_dir", tmp_path / "spool")
     overrides.setdefault("max_segment_age_seconds", 0.2)
     overrides.setdefault("declared", "filesystem")
     os.environ[uri_env] = str(root)
-    return configure_archive(
+    return aid_runtime.archive.configure_archive(
         service_name="support-copilot",
         project="support-copilot",
         deployment="prod",
@@ -97,17 +85,31 @@ def test_reports_configuration_refusals_without_reading_environment_values(
 ) -> None:
     unset = "AID_TEST_ARCHIVE_UNSET"
     monkeypatch.delenv(unset, raising=False)
-    assert configure_archive(service_name="svc", declared=None).reason == "not-declared"
-    assert configure_archive(service_name="svc", declared="ftp").reason == "unsupported-kind"
     assert (
-        configure_archive(service_name="svc", declared="s3", managed=True).reason
+        aid_runtime.archive.configure_archive(service_name="svc", declared=None).reason
+        == "not-declared"
+    )
+    assert (
+        aid_runtime.archive.configure_archive(service_name="svc", declared="ftp").reason
+        == "unsupported-kind"
+    )
+    assert (
+        aid_runtime.archive.configure_archive(
+            service_name="svc", declared="s3", managed=True
+        ).reason
         == "managed-unsupported"
     )
-    bad_rate = configure_archive(service_name="svc", declared="filesystem", sample_rate=0)
+    bad_rate = aid_runtime.archive.configure_archive(
+        service_name="svc", declared="filesystem", sample_rate=0
+    )
     assert bad_rate.reason == "invalid-config"
-    bad_content = configure_archive(service_name="svc", declared="filesystem", content="raw")
+    bad_content = aid_runtime.archive.configure_archive(
+        service_name="svc", declared="filesystem", content="raw"
+    )
     assert bad_content.reason == "invalid-config"
-    missing = configure_archive(service_name="svc", declared="filesystem", uri_env=unset)
+    missing = aid_runtime.archive.configure_archive(
+        service_name="svc", declared="filesystem", uri_env=unset
+    )
     assert missing.reason == "uri-env-unset"
     assert unset in missing.detail
 
@@ -116,7 +118,9 @@ def test_reports_configuration_refusals_without_reading_environment_values(
         ("gcs", "aid-runtime-python[archive-gcs]"),
         ("azure-blob", "aid-runtime-python[archive-azure]"),
     ):
-        status = configure_archive(service_name="svc", declared=kind, uri_env=unset)
+        status = aid_runtime.archive.configure_archive(
+            service_name="svc", declared=kind, uri_env=unset
+        )
         assert status.configured is False
         assert status.reason == "adapter-not-installed"
         assert extra in status.detail
@@ -124,7 +128,9 @@ def test_reports_configuration_refusals_without_reading_environment_values(
     # A value of the wrong scheme is refused, and the value never appears in the status.
     destination_value = "s3://bucket/private-prefix"
     monkeypatch.setenv(unset, destination_value)
-    invalid = configure_archive(service_name="svc", declared="filesystem", uri_env=unset)
+    invalid = aid_runtime.archive.configure_archive(
+        service_name="svc", declared="filesystem", uri_env=unset
+    )
     assert invalid.reason == "uri-invalid"
     assert destination_value not in invalid.detail
     assert unset in invalid.detail
@@ -141,12 +147,12 @@ def test_archives_complete_trace_with_manifest_and_checksum(
     assert status.configured is True
     assert status.reason == "configured"
     assert status.kind == "filesystem"
-    assert archive_enabled() is True
+    assert aid_runtime.archive.archive_enabled() is True
     assert local_trace_enabled() is False
 
     _write_trace(input_text="my question", output_text="my answer")
     assert _wait_for(lambda: len(_manifests(root)) == 1)
-    shutdown = shutdown_archive(5000)
+    shutdown = aid_runtime.archive.shutdown_archive(5000)
     assert shutdown.flushed is True
     assert shutdown.uploaded_segments == 1
     assert shutdown.queued_segments == 0
@@ -155,7 +161,7 @@ def test_archives_complete_trace_with_manifest_and_checksum(
     assert len(manifests) == 1
     manifest_path = manifests[0]
     manifest, records = _read_segment(manifest_path)
-    assert manifest["schema"] == ARCHIVE_SCHEMA
+    assert manifest["schema"] == aid_runtime.archive.ARCHIVE_SCHEMA
     assert manifest["service"] == "support-copilot"
     assert manifest["project"] == "support-copilot"
     assert manifest["deployment"] == "prod"
@@ -181,7 +187,7 @@ def test_archives_complete_trace_with_manifest_and_checksum(
     assert manifest_path.parent.parts[-4] == "support-copilot"
     assert list((tmp_path / "spool").glob("*.manifest.json")) == []
 
-    status = archive_export_status()
+    status = aid_runtime.archive.archive_export_status()
     assert status.configured is True
     assert status.uploaded_segments == 1
     assert status.queued_segments == 0
@@ -252,7 +258,7 @@ def test_truncation_is_marked_in_attributes_and_manifest(
     _configure(tmp_path, root=root, content="redacted")
     _write_trace(input_text="long input", output_text="long output okay")
     assert _wait_for(lambda: len(_manifests(root)) == 1)
-    shutdown_archive(5000)
+    aid_runtime.archive.shutdown_archive(5000)
     manifest, records = _read_segment(_manifests(root)[0])
     assert manifest["truncated"] is True
     llm = next(record for record in records if record["name"] == "chat gpt-4o-mini")
@@ -266,15 +272,19 @@ def test_sampled_trace_is_complete_or_absent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rejected_trace = next(
-        f"{index:032x}" for index in range(1000) if not sample_trace(f"{index:032x}", 0.5)
+        f"{index:032x}"
+        for index in range(1000)
+        if not aid_runtime.archive.sample_trace(f"{index:032x}", 0.5)
     )
     accepted_trace = next(
-        f"{index:032x}" for index in range(1000) if sample_trace(f"{index:032x}", 0.5)
+        f"{index:032x}"
+        for index in range(1000)
+        if aid_runtime.archive.sample_trace(f"{index:032x}", 0.5)
     )
-    assert sample_trace(accepted_trace, 0.5) is True
-    assert sample_trace(accepted_trace, 0.5, seed="other") in {True, False}
-    assert sample_trace(accepted_trace, 1.0) is True
-    assert sample_trace(accepted_trace, 0.0) is False
+    assert aid_runtime.archive.sample_trace(accepted_trace, 0.5) is True
+    assert aid_runtime.archive.sample_trace(accepted_trace, 0.5, seed="other") in {True, False}
+    assert aid_runtime.archive.sample_trace(accepted_trace, 1.0) is True
+    assert aid_runtime.archive.sample_trace(accepted_trace, 0.0) is False
 
     root = tmp_path / "archive"
     _configure(tmp_path, root=root, sample_rate=0.5)
@@ -293,7 +303,7 @@ def test_sampled_trace_is_complete_or_absent(
             llm_span(model="m", provider="p") as span,
         ):
             record_content(span, input_text="q", output_text="a")
-    shutdown_archive(5000)
+    aid_runtime.archive.shutdown_archive(5000)
     manifest, records = _read_segment(_manifests(root)[0])
     assert manifest["trace_count"] == 1
     assert {record["trace_id"] for record in records} == {accepted_trace}
@@ -320,11 +330,11 @@ def test_incomplete_trace_is_never_written(tmp_path: Path, monkeypatch: pytest.M
         "events": [],
         "status": None,
     }
-    archive.record_span(record, root=False, remaining_open=True)
-    result = shutdown_archive(5000)
+    aid_runtime.archive.record_span(record, root=False, remaining_open=True)
+    result = aid_runtime.archive.shutdown_archive(5000)
     assert result.flushed is True
     assert _manifests(root) == []
-    status = archive_export_status()
+    status = aid_runtime.archive.archive_export_status()
     assert status.dropped_segments == 1
 
 
@@ -341,7 +351,7 @@ def test_orphan_spool_segment_from_crash_before_manifest_is_invisible(
     _configure(tmp_path, root=root, spool_dir=spool)
     assert _wait_for(lambda: not orphan.exists() and not temp.exists())
     assert _manifests(root) == []
-    shutdown_archive(5000)
+    aid_runtime.archive.shutdown_archive(5000)
 
 
 def test_failed_upload_keeps_spool_and_next_start_drains_it(
@@ -352,10 +362,10 @@ def test_failed_upload_keeps_spool_and_next_start_drains_it(
     blocked.write_text("x", encoding="utf-8")
     _configure(tmp_path, root=blocked, spool_dir=spool)
     _write_trace()
-    result = shutdown_archive(5000)
+    result = aid_runtime.archive.shutdown_archive(5000)
     assert result.flushed is False
     assert result.queued_segments == 1
-    status = archive_export_status()
+    status = aid_runtime.archive.archive_export_status()
     assert status.last_error_class is not None
     assert status.last_error_class != ""
     assert len(list(spool.glob("*.manifest.json"))) == 1
@@ -363,25 +373,23 @@ def test_failed_upload_keeps_spool_and_next_start_drains_it(
 
     # A restart with the same spool and a working destination drains the pre-existing
     # segment before accepting new work.
-    archive._WRITER = None
-    archive._LAST_STATUS = None
-    archive._LAST_SHUTDOWN = None
+    aid_runtime.archive._STATE.reset()
     root = tmp_path / "archive"
     import os
 
-    os.environ[DEFAULT_URI_ENV] = str(root)
-    status = configure_archive(
+    os.environ[aid_runtime.archive.DEFAULT_URI_ENV] = str(root)
+    status = aid_runtime.archive.configure_archive(
         service_name="support-copilot",
         project="support-copilot",
         deployment="prod",
         declared="filesystem",
-        uri_env=DEFAULT_URI_ENV,
+        uri_env=aid_runtime.archive.DEFAULT_URI_ENV,
         spool_dir=spool,
     )
     assert status.configured is True
     assert _wait_for(lambda: len(_manifests(root)) == 1)
-    assert _wait_for(lambda: archive_export_status().queued_segments == 0)
-    final = shutdown_archive(5000)
+    assert _wait_for(lambda: aid_runtime.archive.archive_export_status().queued_segments == 0)
+    final = aid_runtime.archive.shutdown_archive(5000)
     assert final.flushed is True
     assert final.uploaded_segments >= 1
     assert list(spool.glob("*.manifest.json")) == []
@@ -407,12 +415,12 @@ def test_spool_cap_evicts_oldest_sealed_segment(
         _write_trace(input_text="x" * 100)
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
-        status = archive_export_status()
+        status = aid_runtime.archive.archive_export_status()
         if status.dropped_segments >= 1:
             break
         time.sleep(0.02)
-    shutdown_archive(5000)
-    status = archive_export_status()
+    aid_runtime.archive.shutdown_archive(5000)
+    status = aid_runtime.archive.archive_export_status()
     assert status.dropped_segments >= 1
     assert status.queued_segments <= 1
     assert len(list(spool.glob("*.jsonl.gz"))) <= 1
@@ -456,6 +464,6 @@ def test_legacy_local_trace_is_unchanged_without_an_archive(
     lines = [json.loads(line) for line in files[0].read_text(encoding="utf-8").splitlines()]
     assert len(lines) == 2
     assert {line["name"] for line in lines} == {"invoke_agent support", "chat gpt-4o-mini"}
-    assert archive_export_status().reason == "not-declared"
+    assert aid_runtime.archive.archive_export_status().reason == "not-declared"
     result = shutdown_observability()
     assert result.signals == ()

@@ -88,7 +88,6 @@ _SAFE_COMPONENT = re.compile(r"[^A-Za-z0-9._-]+")
 _HEX_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _MAX_BACKOFF_SECONDS = 2.0
 _BASE_BACKOFF_SECONDS = 0.05
-_STOP_TIMEOUT_SLICE = 0.05
 
 ArchiveReason = Literal[
     "configured",
@@ -892,6 +891,7 @@ class _Writer:
                 if dest.read_bytes() == raw_manifest:
                     return
             except OSError:
+                # Unreadable destination: fall through to the mismatch refusal below.
                 pass
             raise _ChecksumMismatchError("destination manifest exists with different content")
         temp = day_dir / f".{name}.tmp-{uuid.uuid4().hex}"
@@ -912,10 +912,23 @@ class _Writer:
                 temp.unlink()
 
 
+class _ArchiveState:
+    """Mutable process-wide archive state, guarded by ``_STATE_LOCK``."""
+
+    def __init__(self) -> None:
+        self.writer: _Writer | None = None
+        self.last_status: ArchiveStatus | None = None
+        self.last_shutdown: ArchiveShutdownStatus | None = None
+
+    def reset(self) -> None:
+        with _STATE_LOCK:
+            self.writer = None
+            self.last_status = None
+            self.last_shutdown = None
+
+
 _STATE_LOCK = threading.Lock()
-_WRITER: _Writer | None = None
-_LAST_STATUS: ArchiveStatus | None = None
-_LAST_SHUTDOWN: ArchiveShutdownStatus | None = None
+_STATE = _ArchiveState()
 
 
 def _not_declared_status() -> ArchiveStatus:
@@ -954,10 +967,8 @@ def configure_archive(
     destination root; its value is read here and never echoed in the status. Failures
     leave the writer off and request handling untouched.
     """
-    global _WRITER, _LAST_STATUS, _LAST_SHUTDOWN
 
     def refuse(reason: ArchiveReason, detail: str, kind: str = "") -> ArchiveStatus:
-        global _LAST_STATUS
         status = ArchiveStatus(
             configured=False,
             reason=reason,
@@ -966,7 +977,7 @@ def configure_archive(
             detail=detail,
         )
         with _STATE_LOCK:
-            _LAST_STATUS = status
+            _STATE.last_status = status
         return status
 
     if declared is None or declared == "":
@@ -1034,8 +1045,8 @@ def configure_archive(
         )
 
     with _STATE_LOCK:
-        if _WRITER is not None:
-            status = _WRITER.snapshot()
+        if _STATE.writer is not None:
+            status = _STATE.writer.snapshot()
             return replace(
                 status,
                 reason="already-configured",
@@ -1098,31 +1109,31 @@ def configure_archive(
             kind=kind,
         )
     with _STATE_LOCK:
-        _WRITER = writer
-        _LAST_SHUTDOWN = None
+        _STATE.writer = writer
+        _STATE.last_shutdown = None
         status = writer.snapshot()
-        _LAST_STATUS = status
+        _STATE.last_status = status
     return status
 
 
 def archive_active() -> bool:
     """Whether an archive writer has been configured and not yet shut down."""
     with _STATE_LOCK:
-        return _WRITER is not None
+        return _STATE.writer is not None
 
 
 def archive_enabled() -> bool:
     """Whether spans should be routed to the archive writer."""
     with _STATE_LOCK:
-        writer = _WRITER
+        writer = _STATE.writer
     return writer is not None and writer.submitting()
 
 
 def archive_export_status() -> ArchiveStatus:
     """The archive writer's configuration and counters; safe to log or expose."""
     with _STATE_LOCK:
-        writer = _WRITER
-        last = _LAST_STATUS
+        writer = _STATE.writer
+        last = _STATE.last_status
     if writer is not None:
         return writer.snapshot()
     if last is not None:
@@ -1136,11 +1147,10 @@ def shutdown_archive(timeout_ms: int = 5000) -> ArchiveShutdownStatus:
     Safe to call more than once: a second call reports the last shutdown result rather than
     waiting on a writer that already exited.
     """
-    global _WRITER, _LAST_SHUTDOWN, _LAST_STATUS
     with _STATE_LOCK:
-        writer = _WRITER
-        if writer is None and _LAST_SHUTDOWN is not None:
-            return _LAST_SHUTDOWN
+        writer = _STATE.writer
+        if writer is None and _STATE.last_shutdown is not None:
+            return _STATE.last_shutdown
         if writer is None:
             return ArchiveShutdownStatus(
                 flushed=True,
@@ -1149,11 +1159,11 @@ def shutdown_archive(timeout_ms: int = 5000) -> ArchiveShutdownStatus:
                 dropped_segments=0,
                 detail="no archive writer configured; nothing to flush",
             )
-        _WRITER = None
+        _STATE.writer = None
     result = writer.shutdown(timeout_ms)
     with _STATE_LOCK:
-        _LAST_SHUTDOWN = result
-        _LAST_STATUS = writer.snapshot()
+        _STATE.last_shutdown = result
+        _STATE.last_status = writer.snapshot()
     return result
 
 
@@ -1170,7 +1180,7 @@ def record_span(
     """
     try:
         with _STATE_LOCK:
-            writer = _WRITER
+            writer = _STATE.writer
         if writer is None:
             return
         writer.submit(record, root=root, remaining_open=remaining_open)
