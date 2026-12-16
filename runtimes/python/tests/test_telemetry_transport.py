@@ -9,7 +9,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from opentelemetry import metrics as otel_metrics
@@ -72,7 +72,7 @@ def _span_exporter(captured: Captured) -> Any:
     assert captured.provider is not None
     processors = captured.provider._active_span_processor._span_processors
     assert len(processors) == 1
-    return processors[0].span_exporter
+    return cast(Any, processors[0]).span_exporter
 
 
 def _metric_reader(captured: Captured) -> Any:

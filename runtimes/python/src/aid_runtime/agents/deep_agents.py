@@ -65,8 +65,8 @@ __all__ = ["DeepAgentsEngine"]
 
 _logger = logging.getLogger(__name__)
 
-#: Set after the duplicate-tracing warning has been logged once for this process.
-_LANGSMITH_WARNING_EMITTED = False
+#: Tracks whether the duplicate-tracing warning has already been logged in this process.
+_LANGSMITH_WARNING_STATE = {"emitted": False}
 
 
 def _warn_if_langsmith_tracing_enabled() -> None:
@@ -79,8 +79,7 @@ def _warn_if_langsmith_tracing_enabled() -> None:
     calls; the LangSmith spans are therefore duplicates, not a missing integration. The
     warning names only the variable, never a key or endpoint.
     """
-    global _LANGSMITH_WARNING_EMITTED
-    if _LANGSMITH_WARNING_EMITTED:
+    if _LANGSMITH_WARNING_STATE["emitted"]:
         return
     enabled = any(
         os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
@@ -88,7 +87,7 @@ def _warn_if_langsmith_tracing_enabled() -> None:
     )
     if not enabled:
         return
-    _LANGSMITH_WARNING_EMITTED = True
+    _LANGSMITH_WARNING_STATE["emitted"] = True
     _logger.warning(
         "LANGSMITH_TRACING or LANGCHAIN_TRACING_V2 is enabled while running a Deep Agents "
         "backend: the harness will emit LangSmith spans in addition to AID's OpenTelemetry "

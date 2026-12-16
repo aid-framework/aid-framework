@@ -321,7 +321,7 @@ async def test_retriever_retrieve_records_a_span_with_result_counts(
             ),
         )
 
-    retriever._retrieve_query = fake_retrieve  # type: ignore[method-assign]
+    retriever._retrieve_query = fake_retrieve
     result = await retriever.retrieve("weather", top_k=2)
     assert len(result) == 2
 
@@ -449,7 +449,7 @@ def test_deep_agents_warns_once_when_langsmith_tracing_is_enabled(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     deep_agents = pytest.importorskip("aid_runtime.agents.deep_agents")
-    monkeypatch.setattr(deep_agents, "_LANGSMITH_WARNING_EMITTED", False)
+    monkeypatch.setitem(deep_agents._LANGSMITH_WARNING_STATE, "emitted", False)
     monkeypatch.setenv("LANGSMITH_TRACING", "true")
 
     with caplog.at_level(logging.WARNING, logger=deep_agents.__name__):
@@ -470,7 +470,7 @@ def test_deep_agents_does_not_warn_when_langsmith_tracing_is_off(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     deep_agents = pytest.importorskip("aid_runtime.agents.deep_agents")
-    monkeypatch.setattr(deep_agents, "_LANGSMITH_WARNING_EMITTED", False)
+    monkeypatch.setitem(deep_agents._LANGSMITH_WARNING_STATE, "emitted", False)
     monkeypatch.delenv("LANGSMITH_TRACING", raising=False)
     monkeypatch.delenv("LANGCHAIN_TRACING_V2", raising=False)
 
@@ -483,8 +483,13 @@ def test_deep_agents_does_not_warn_when_langsmith_tracing_is_off(
 def test_a_server_span_reports_an_error_status_from_an_unhandled_exception() -> None:
     tracer, exporter = _recording_tracer()
 
-    with pytest.raises(BoomError), pipeline_span("refund", tracer=tracer):
-        raise BoomError("failed")
+    caught = False
+    try:
+        with pipeline_span("refund", tracer=tracer):
+            raise BoomError("failed")
+    except BoomError:
+        caught = True
+    assert caught
 
     (recorded,) = exporter.get_finished_spans()
     assert recorded.status.status_code is StatusCode.ERROR
