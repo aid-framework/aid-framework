@@ -40,7 +40,7 @@
       "generatorVersion": "0.1.225",
       "owner": "generated",
       "path": "app/generated/agents.py",
-      "sha256": "680e9145fe7caea4f020da87ffb7b7522b4a423053473a72100739cc8d4e167a"
+      "sha256": "eabaaea9acaf16b680c02fe88a7c075d02701d5775b5e42726b369364dfae14e"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",

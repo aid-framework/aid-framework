@@ -14,7 +14,7 @@ import {
   generateKeyPairSync,
   sign as signBytes,
 } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** @param {Buffer | string} value */
@@ -45,17 +45,39 @@ function loadOrCreateKeys(keyDir) {
   mkdirSync(keyDir, { recursive: true });
   const signingPath = join(keyDir, 'oidc-signing.pem');
   const wrongPath = join(keyDir, 'oidc-wrong.pem');
-  if (existsSync(signingPath) && existsSync(wrongPath)) {
-    return {
-      privateKey: createPrivateKey(readFileSync(signingPath, 'utf8')),
-      wrongPrivateKey: createPrivateKey(readFileSync(wrongPath, 'utf8')),
-    };
+  return {
+    privateKey: createPrivateKey(loadOrCreatePem(signingPath)),
+    wrongPrivateKey: createPrivateKey(loadOrCreatePem(wrongPath)),
+  };
+}
+
+/**
+ * Read a persisted PKCS#8 key, or create it atomically with owner-only permissions. The
+ * exclusive create avoids an `existsSync` check-then-use race when separate processes
+ * share the key directory.
+ *
+ * @param {string} path
+ * @returns {string}
+ */
+function loadOrCreatePem(path) {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
   }
-  const signing = generateKeyPairSync('rsa', { modulusLength: 3072 }).privateKey;
-  const wrong = generateKeyPairSync('rsa', { modulusLength: 3072 }).privateKey;
-  writeFileSync(signingPath, signing.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
-  writeFileSync(wrongPath, wrong.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
-  return { privateKey: signing, wrongPrivateKey: wrong };
+  const pem = generateKeyPairSync('rsa', { modulusLength: 3072 }).privateKey.export({
+    type: 'pkcs8',
+    format: 'pem',
+  });
+  try {
+    writeFileSync(path, pem, { mode: 0o600, flag: 'wx' });
+    return pem;
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code === 'EEXIST') {
+      return readFileSync(path, 'utf8');
+    }
+    throw error;
+  }
 }
 
 /**

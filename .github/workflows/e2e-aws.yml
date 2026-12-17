@@ -169,17 +169,19 @@ jobs:
           api-port: ${{ matrix.api_port }}
           alb-port: ${{ matrix.alb_port }}
 
-      # Creates the template's secrets in Floci's Secrets Manager and writes only the
-      # operator inputs (image URI, secret ARNs, network flags) into the env root
-      # `aid infra gen` scaffolded, as e2e.auto.tfvars.json.
+      # Creates the template's secrets in Floci's Secrets Manager (each 0600 file streamed
+      # on stdin) and writes only the operator inputs (image URI, secret ARNs, network
+      # flags) into the env root `aid infra gen` scaffolded, as e2e.auto.tfvars.json.
       - name: Create test secrets in Floci and write deployment inputs
         shell: bash
         run: |
           set -euo pipefail
           ARNS_FILE="${AID_E2E_WORKDIR}/secret-arns.json"
           read -r -a names <<< "${SECRET_NAMES}"
-          node e2e/create-secrets.mjs \
-            "${AID_E2E_WORKDIR}" "${SCENARIO}" "${ARNS_FILE}" "${names[@]}"
+          for name in "${names[@]}"; do
+            node e2e/create-secrets.mjs "${SCENARIO}" "${ARNS_FILE}" "${name}" \
+              < "${AID_E2E_WORKDIR}/secrets/${name}"
+          done
           NETWORK_SUBNET="$(cat "${AID_E2E_WORKDIR}/network-subnet")"
           extra=""
           if [ "${INTERNAL}" = "true" ]; then

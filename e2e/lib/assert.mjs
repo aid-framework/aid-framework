@@ -50,7 +50,8 @@ export async function waitFor(description, probe, options = {}) {
   const timeoutMs = options.timeoutMs ?? 180_000;
   const intervalMs = options.intervalMs ?? 2_000;
   const started = Date.now();
-  let lastError = 'not attempted';
+  /** @type {string | undefined} */
+  let lastError;
   for (;;) {
     try {
       const value = await probe();
@@ -60,7 +61,9 @@ export async function waitFor(description, probe, options = {}) {
       lastError = error instanceof Error ? error.message : String(error);
     }
     if (Date.now() - started > timeoutMs) {
-      throw new Error(`${description} timed out after ${timeoutMs}ms: ${lastError}`);
+      throw new Error(
+        `${description} timed out after ${timeoutMs}ms: ${lastError ?? 'no probe result'}`,
+      );
     }
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
