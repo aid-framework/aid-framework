@@ -30,6 +30,7 @@ import {
   type SpanStatus,
   type TimeInput,
 } from '@opentelemetry/api';
+import { archiveEnabled, recordSpan } from './archive.js';
 
 /** The environment variable that turns the sink on. */
 export const TRACE_DIR_ENV = 'AID_TRACE_DIR';
@@ -193,9 +194,15 @@ export function localTraceStatus(): {
   return { enabled: localTraceEnabled(), queued: queued.length, dropped };
 }
 
-function write(dir: string, record: LocalTraceRecord): void {
-  if (dir === '') return;
-  enqueue(dir, record);
+function write(
+  record: LocalTraceRecord,
+  options: { readonly root: boolean; readonly remainingOpen: boolean },
+): void {
+  const dir = configuredDir();
+  if (dir !== '') enqueue(dir, record);
+  // The archive lane buffers complete traces off the request path; recordSpan never
+  // raises, so an archive failure cannot fail the span either.
+  recordSpan(record as unknown as Record<string, unknown>, options);
 }
 
 /** The innermost open local span's ids, when no OTel provider supplies them. */
@@ -236,7 +243,7 @@ class LocalSpan {
   readonly #traceId: string;
   readonly #spanId: string;
   readonly #parentSpanId: string | null;
-  readonly #previous: readonly OpenSpan[];
+  readonly #root: boolean;
   #ended = false;
 
   constructor(
@@ -255,6 +262,7 @@ class LocalSpan {
     );
 
     const stack = open.getStore() ?? [];
+    this.#root = stack.length === 0;
     const localParent = stack.at(-1);
     const context = span.spanContext();
     const hasOtelContext = isSpanContextValid(context);
@@ -278,7 +286,6 @@ class LocalSpan {
       this.#spanId = randomBytes(8).toString('hex');
       this.#parentSpanId = null;
     }
-    this.#previous = stack;
     open.enterWith([...stack, { spanId: this.#spanId, traceId: this.#traceId }]);
   }
 
@@ -360,25 +367,30 @@ class LocalSpan {
     if (this.#ended) return;
     this.#ended = true;
     const current = open.getStore() ?? [];
-    if (current.at(-1)?.spanId === this.#spanId) open.enterWith(this.#previous);
+    const remaining = current.filter((entry) => entry.spanId !== this.#spanId);
+    if (remaining.length !== current.length) open.enterWith(remaining);
+    const remainingOpen = remaining.some((entry) => entry.traceId === this.#traceId);
     this.#span.end(endTime);
-    write(configuredDir(), {
-      trace_id: this.#traceId,
-      span_id: this.#spanId,
-      parent_span_id: this.#parentSpanId,
-      name: this.#name,
-      kind: this.#kind,
-      started_at: this.#startedAt,
-      ended_at: now(),
-      duration_ms: Date.now() - this.#startedMonoMs,
-      attributes: this.#attributes,
-      events: this.#events,
-      status: this.#status,
-    });
+    write(
+      {
+        trace_id: this.#traceId,
+        span_id: this.#spanId,
+        parent_span_id: this.#parentSpanId,
+        name: this.#name,
+        kind: this.#kind,
+        started_at: this.#startedAt,
+        ended_at: now(),
+        duration_ms: Date.now() - this.#startedMonoMs,
+        attributes: this.#attributes,
+        events: this.#events,
+        status: this.#status,
+      },
+      { root: this.#root, remainingOpen },
+    );
   }
 }
 
-/** Return `span` itself unless a local trace is requested, else a recording proxy. */
+/** Return `span` itself unless a local trace or archive is requested, else a recording proxy. */
 export function wrapSpan(
   span: Span,
   options: {
@@ -389,7 +401,7 @@ export function wrapSpan(
     readonly parentSpanId?: string;
   },
 ): Span {
-  if (!localTraceEnabled()) return span;
+  if (!localTraceEnabled() && !archiveEnabled()) return span;
   return new LocalSpan(
     span,
     options.name,

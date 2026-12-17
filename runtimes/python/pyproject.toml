@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aid-runtime-python"
-version = "0.1.223"
+version = "0.1.224"
 description = "The AID Framework Python runtime: model gateway with pinning and cost budgets, prompt registry, tool executor, OTel GenAI tracing, plain-async pipeline, and an eval harness that gates on statistical regression against a stored baseline."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -57,6 +57,13 @@ otlp = ["opentelemetry-exporter-otlp-proto-http>=1.24,<2"]
 # it is what turns a JWK into a key object, and without it PyJWT verifies HMAC only,
 # which `aid_runtime.identity` refuses to accept.
 identity = ["pyjwt[crypto]>=2.8,<3"]
+# Evaluation trace archive destinations (RFC 0014 Phase 3). Each provider SDK is an
+# optional extra imported lazily only when that destination kind is configured, so the
+# base install never pulls a cloud client. `aid_runtime.archive_store` names the matching
+# extra in an `adapter-not-installed` status when one is absent.
+archive-s3 = ["boto3>=1.34,<2"]
+archive-gcs = ["google-cloud-storage>=2.14,<4"]
+archive-azure = ["azure-storage-blob>=12.19,<13", "azure-identity>=1.15,<2"]
 dev = [
   "mypy>=1.11,<3",
   # Both the SDK and the OTLP exporter, so the `configured` path is covered by a

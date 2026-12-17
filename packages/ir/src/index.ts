@@ -61,6 +61,7 @@ export {
 export type {
   DeployAlarm,
   DeployAlert,
+  DeployArchive,
   DeployAudit,
   DeployEndpoint,
   DeployEnvVar,

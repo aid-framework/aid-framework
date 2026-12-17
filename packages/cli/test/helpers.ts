@@ -184,7 +184,46 @@ export function aid(
     ...(env === undefined ? {} : { env }),
     ...(spawn === undefined ? {} : { spawn }),
   });
-  const code = run(argv, context);
+  const result = run(argv, context);
+  if (result instanceof Promise) {
+    throw new Error(
+      'aid() only runs synchronous CLI paths; use aidAsync() to await a remote provider pull',
+    );
+  }
+  const code = result;
+  const stdout = out.join('');
+  const stderr = err.join('');
+  return {
+    code,
+    stdout,
+    stderr,
+    json: <T>() => JSON.parse(stdout) as T,
+  };
+}
+
+/**
+ * Run the CLI against `project` and await an asynchronous command outcome.
+ *
+ * Only `aid trace pull` with an installed/injected remote provider resolves a promise;
+ * everything else returns synchronously and works through {@link aid} too.
+ */
+export async function aidAsync(
+  project: Project,
+  argv: readonly string[],
+  options: Spawn | AidOptions = {},
+): Promise<Run> {
+  const { spawn, env } =
+    typeof options === 'function' ? { spawn: options, env: undefined } : options;
+  const out: string[] = [];
+  const err: string[] = [];
+  const context: CliContext = createContext({
+    cwd: project.root,
+    stdout: (text) => out.push(text),
+    stderr: (text) => err.push(text),
+    ...(env === undefined ? {} : { env }),
+    ...(spawn === undefined ? {} : { spawn }),
+  });
+  const code = await run(argv, context);
   const stdout = out.join('');
   const stderr = err.join('');
   return {

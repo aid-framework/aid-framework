@@ -33,6 +33,7 @@
 import type { DeployPlan } from '@aid-framework/ir';
 
 import { INFRA_GENERATED_DIR } from '../paths.js';
+import { ARCHIVE_VARIABLES, archiveGrant, archiveLocals, gcpArchiveGrant } from './archive.js';
 import { GATEWAY_VARIABLES, gatewayGrant, gatewayLocals } from './gateway.js';
 import { GUARDRAIL_VARIABLES, guardrailLocals, guardrailResources } from './guardrails.js';
 import { hcl, type ModuleFile, moduleFiles } from './hcl.js';
@@ -146,6 +147,7 @@ const AWS_VARIABLES_TF = hcl([
   ...GUARDRAIL_VARIABLES,
   ...KNOWLEDGE_BASE_VARIABLES,
   ...GATEWAY_VARIABLES,
+  ...ARCHIVE_VARIABLES,
 ]);
 
 const AWS_MAIN_TF = hcl([
@@ -205,11 +207,13 @@ const AWS_MAIN_TF = hcl([
   '      } : {},',
   '      local.knowledge_base_env[id],',
   '      local.gateway_env[id],',
+  '      local.archive_env[id],',
   '    )',
   '  }',
   ...guardrailLocals('managed'),
   ...knowledgeBaseLocals('managed'),
   ...gatewayLocals('managed'),
+  ...archiveLocals('managed'),
   '}',
   '',
   '# ---------------------------------------------------------------------------- iam',
@@ -304,6 +308,7 @@ const AWS_MAIN_TF = hcl([
   ...guardrailResources('aws_iam_role.runtime[each.key].id'),
   ...knowledgeBaseGrant('aws_iam_role.runtime[each.key].id', 'managed'),
   ...gatewayGrant('aws_iam_role.runtime[each.key].id', 'managed'),
+  ...archiveGrant('aws_iam_role.runtime[each.key].id', 'managed'),
   '',
   '# ------------------------------------------------------------------------- memory',
   '',
@@ -454,6 +459,7 @@ const GCP_VARIABLES_TF = hcl([
   '  default = {}',
   '}',
   ...MODEL_ARMOR_VARIABLES,
+  ...ARCHIVE_VARIABLES,
 ]);
 
 const GCP_MAIN_TF = hcl([
@@ -506,10 +512,12 @@ const GCP_MAIN_TF = hcl([
   '        if variable.secret == false && variable.value != null',
   '      },',
   '      lookup(local.model_armor_env, id, {}),',
+  '      lookup(local.archive_env, id, {}),',
   '    )',
   '  }',
   '',
   ...modelArmorLocals(),
+  ...archiveLocals('managed'),
   '',
   '  # Only a secret the operator mapped to a secret id is resolvable; the module refuses',
   '  # the rest below rather than letting the platform start a container with no value.',
@@ -556,6 +564,10 @@ const GCP_MAIN_TF = hcl([
   '  role    = "roles/logging.logWriter"',
   '  member  = "serviceAccount:@{google_service_account.runtime[each.key].email}"',
   '}',
+  ...gcpArchiveGrant(
+    '"serviceAccount:@{google_service_account.runtime[each.key].email}"',
+    'managed',
+  ),
   '',
   '# An image in Artifact Registry is readable by the platform agent only if granted;',
   '# without this the first invocation fails with a pull error, not a deploy error.',

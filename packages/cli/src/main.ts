@@ -45,7 +45,10 @@ import type { CommandSpec } from './usage.js';
 import { commandUsage, globalUsage } from './usage.js';
 
 interface Command extends CommandSpec {
-  readonly run: (context: CliContext, args: ParsedArguments) => CommandOutcome;
+  readonly run: (
+    context: CliContext,
+    args: ParsedArguments,
+  ) => CommandOutcome | Promise<CommandOutcome>;
   /** Positional arguments this command accepts. Defaults to one. */
   readonly maxPositionals?: number;
 }
@@ -560,7 +563,7 @@ function internalError(
   return EXIT_USAGE;
 }
 
-export function run(argv: readonly string[], context: CliContext): ExitCode {
+export function run(argv: readonly string[], context: CliContext): ExitCode | Promise<ExitCode> {
   const [name, ...rest] = argv;
 
   if (name === undefined || name === '--help' || name === '-h' || name === 'help') {
@@ -601,7 +604,14 @@ export function run(argv: readonly string[], context: CliContext): ExitCode {
 
   const json = parsed.args.booleans.has('json');
   try {
-    return emit(context, json, command.run(context, parsed.args));
+    const result = command.run(context, parsed.args);
+    if (result instanceof Promise) {
+      return result.then(
+        (resolved) => emit(context, json, resolved),
+        (error) => internalError(context, json, command.name, error),
+      );
+    }
+    return emit(context, json, result);
   } catch (error) {
     return internalError(context, json, command.name, error);
   }

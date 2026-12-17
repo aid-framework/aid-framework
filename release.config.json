@@ -64,6 +64,21 @@
       "registry": "npm"
     },
     { "name": "@aid-framework/cli", "path": "packages/cli", "registry": "npm" },
+    {
+      "name": "@aid-framework/trace-provider-s3",
+      "path": "packages/trace-provider-s3",
+      "registry": "npm"
+    },
+    {
+      "name": "@aid-framework/trace-provider-gcs",
+      "path": "packages/trace-provider-gcs",
+      "registry": "npm"
+    },
+    {
+      "name": "@aid-framework/trace-provider-azure",
+      "path": "packages/trace-provider-azure",
+      "registry": "npm"
+    },
     { "name": "@aid-framework/runtime", "path": "runtimes/typescript", "registry": "npm" },
     { "name": "aid-runtime-python", "path": "runtimes/python", "registry": "pypi" }
   ]

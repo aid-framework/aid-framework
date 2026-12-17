@@ -128,10 +128,21 @@ export function filesFor(ir: IR): GeneratedFile[] {
  * installs these from `pyproject.toml`; omitting one turns a declared feature into a
  * startup status naming a missing package.
  */
+const ARCHIVE_EXTRAS: Readonly<Record<string, string>> = {
+  s3: 'archive-s3',
+  gcs: 'archive-gcs',
+  'azure-blob': 'archive-azure',
+};
+
 function runtimeExtras(ir: IR): string[] {
   const extras = new Set<string>();
   if (ir.observability.export === 'otlp') extras.add('otlp');
   if (generatedVerifierIdentity(ir) !== undefined) extras.add('identity');
+  const archive = ir.observability.archive;
+  if (archive !== undefined) {
+    const extra = ARCHIVE_EXTRAS[archive.kind];
+    if (extra !== undefined) extras.add(extra);
+  }
   return [...extras].sort();
 }
 

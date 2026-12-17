@@ -100,7 +100,9 @@ function declaredPeers(): readonly string[] {
   const peers = declaredPeerDependencies();
   if (peers === undefined) return [];
   return Object.entries(peers).flatMap(([name, range]) =>
-    typeof range === 'string' ? [`${name}@${range}`] : [],
+    // Archive destination SDKs are range-pinned optional peers, not harness peers; the
+    // install instruction names only the exact harness release and its exact peers.
+    typeof range === 'string' && /^\d+\.\d+\.\d+$/.test(range) ? [`${name}@${range}`] : [],
   );
 }
 

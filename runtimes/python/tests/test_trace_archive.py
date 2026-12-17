@@ -95,7 +95,7 @@ def test_reports_configuration_refusals_without_reading_environment_values(
     )
     assert (
         aid_runtime.archive.configure_archive(
-            service_name="svc", declared="s3", managed=True
+            service_name="svc", declared="filesystem", managed=True
         ).reason
         == "managed-unsupported"
     )
@@ -113,17 +113,23 @@ def test_reports_configuration_refusals_without_reading_environment_values(
     assert missing.reason == "uri-env-unset"
     assert unset in missing.detail
 
-    for kind, extra in (
-        ("s3", "aid-runtime-python[archive-s3]"),
-        ("gcs", "aid-runtime-python[archive-gcs]"),
-        ("azure-blob", "aid-runtime-python[archive-azure]"),
+    for kind, destination, extra in (
+        ("s3", "s3://bucket/prefix", "aid-runtime-python[archive-s3]"),
+        ("gcs", "gs://bucket/prefix", "aid-runtime-python[archive-gcs]"),
+        (
+            "azure-blob",
+            "azure://account/container/prefix",
+            "aid-runtime-python[archive-azure]",
+        ),
     ):
+        monkeypatch.setenv(unset, destination)
         status = aid_runtime.archive.configure_archive(
             service_name="svc", declared=kind, uri_env=unset
         )
         assert status.configured is False
         assert status.reason == "adapter-not-installed"
         assert extra in status.detail
+        assert destination not in status.detail
 
     # A value of the wrong scheme is refused, and the value never appears in the status.
     destination_value = "s3://bucket/private-prefix"
@@ -205,6 +211,7 @@ def test_archives_complete_trace_with_manifest_and_checksum(
         "dropped_segments",
         "last_error_class",
         "last_success_at",
+        "retry_attempts",
     }
     assert str(root) not in json.dumps(as_dict)
 

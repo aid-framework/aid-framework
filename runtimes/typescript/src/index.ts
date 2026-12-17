@@ -31,6 +31,52 @@
  */
 
 export * from './agents/index.js';
+export type {
+  ArchiveReason,
+  ArchiveShutdownStatus,
+  ArchiveStatus,
+  ConfigureArchiveOptions,
+} from './archive.js';
+export {
+  ARCHIVE_SCHEMA,
+  archiveActive,
+  archiveEnabled,
+  archiveExportStatus,
+  archiveShutdownStatusToJson,
+  archiveStatusToJson,
+  configureArchive,
+  DEFAULT_ARCHIVE_SAMPLE_RATE,
+  DEFAULT_ARCHIVE_URI_ENV,
+  DEFAULT_QUEUE_MAX_TRACES,
+  DEFAULT_SEGMENT_MAX_AGE_SECONDS,
+  DEFAULT_SEGMENT_MAX_BYTES,
+  DEFAULT_SPOOL_MAX_BYTES,
+  flushArchive,
+  QUEUE_MAX_TRACES_ENV,
+  recordSpan,
+  SEGMENT_MAX_AGE_ENV,
+  SEGMENT_MAX_BYTES_ENV,
+  SPOOL_DIR_ENV,
+  SPOOL_MAX_BYTES_ENV,
+  sampleTrace,
+  shutdownArchive,
+} from './archive.js';
+export {
+  AdapterNotInstalledError,
+  ARCHIVE_KINDS,
+  type ArchiveKind,
+  type ArchiveStore,
+  atomicWriteBytes,
+  ChecksumMismatchError,
+  createArchiveStore,
+  fsyncFile,
+  InvalidDestinationError,
+  NonRetryableStoreError,
+  resolveFilesystemRoot,
+  StoreError,
+  sha256File,
+  sha256Hex,
+} from './archive-store.js';
 export { ConcurrencyLimiter, holdsSlot } from './concurrency.js';
 export type { CompositeStep, DecisionAsker, RouteDecision, RouteOptions } from './control.js';
 export {
@@ -327,6 +373,7 @@ export type {
   ConfigureMetricsOptions,
   ExportReason,
   ExportStatus,
+  ShutdownSignal,
   ShutdownStatus,
   Signal,
 } from './telemetry.js';

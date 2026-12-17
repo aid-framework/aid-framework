@@ -44,6 +44,7 @@
 import type { DeployPlan } from '@aid-framework/ir';
 
 import { INFRA_GENERATED_DIR } from '../paths.js';
+import { ARCHIVE_VARIABLES, archiveLocals, gcpArchiveGrant } from './archive.js';
 import { hcl, type ModuleFile, moduleFiles, targets } from './hcl.js';
 import { MODEL_ARMOR_VARIABLES, modelArmorLocals } from './model-armor.js';
 import { VERTEX_KNOWLEDGE_BASE_VARIABLES, vertexKnowledgeBaseLocals } from './vertex-rag.js';
@@ -161,6 +162,7 @@ const VARIABLES_TF = hcl([
   '}',
   ...VERTEX_KNOWLEDGE_BASE_VARIABLES,
   ...MODEL_ARMOR_VARIABLES,
+  ...ARCHIVE_VARIABLES,
 ]);
 
 const MAIN_TF = hcl([
@@ -223,6 +225,7 @@ const MAIN_TF = hcl([
   '  }',
   ...vertexKnowledgeBaseLocals('batch'),
   ...modelArmorLocals(),
+  ...archiveLocals('batch'),
   '',
   '  # The Vertex adapter reads its project and location from the environment, and Cloud Run',
   '  # sets neither. Both facts are already inputs here, so they are supplied rather than',
@@ -318,6 +321,7 @@ const MAIN_TF = hcl([
   '  role    = "roles/logging.logWriter"',
   '  member  = "serviceAccount:@{google_service_account.job[each.key].email}"',
   '}',
+  ...gcpArchiveGrant('"serviceAccount:@{google_service_account.job[each.key].email}"', 'batch'),
   '',
   '# Vertex AI authenticates with the service account, so a `google`-backed job needs no',
   "# key in state -- the same bargain as the AWS modules' Bedrock grant. The role is",
@@ -430,6 +434,14 @@ const MAIN_TF = hcl([
   '        # service env the spec declares.',
   '        dynamic "env" {',
   '          for_each = lookup(local.model_armor_env, each.key, {})',
+  '          content {',
+  '            name  = env.key',
+  '            value = env.value',
+  '          }',
+  '        }',
+  '',
+  '        dynamic "env" {',
+  '          for_each = lookup(local.archive_env, each.key, {})',
   '          content {',
   '            name  = env.key',
   '            value = env.value',
@@ -569,6 +581,14 @@ const MAIN_TF = hcl([
   '',
   '        dynamic "env" {',
   '          for_each = lookup(local.model_armor_env, local.refresh_deployment[each.key], {})',
+  '          content {',
+  '            name  = env.key',
+  '            value = env.value',
+  '          }',
+  '        }',
+  '',
+  '        dynamic "env" {',
+  '          for_each = lookup(local.archive_env, local.refresh_deployment[each.key], {})',
   '          content {',
   '            name  = env.key',
   '            value = env.value',

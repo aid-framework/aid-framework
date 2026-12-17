@@ -12,8 +12,8 @@ API.
 Spec `0.41` adds a second trace lane for that purpose under `observability.archive`. The runtime
 writes compressed JSONL segments with checksummed manifests, the CLI pulls a bounded window onto
 your machine, and `aid trace export` turns the result into an unreviewed dataset you curate by hand.
-This walkthrough covers the filesystem destination shipped in Phase 2; object-storage adapters,
-managed buckets and the TypeScript archive writer are Phase 3.
+Both generated runtimes write the same format, all four destinations are supported, and OpenTofu
+can provision and grant a managed bucket for AWS and GCP.
 
 ## Declare the archive
 
@@ -38,13 +38,24 @@ observability:
   metadata-only, and `AID_TRACE_CONTENT` cannot widen a `0.41` document.
 - `contentMaxChars`: 1–64,000 characters per captured string, default 4,000. A shortened field sets
   `aid.content.truncated: true` and lists the field in `aid.content.truncated.fields`.
-- `archive.kind`: `filesystem`, `s3`, `gcs` or `azure-blob`. Only `filesystem` is wired in this
-  release; declaring another kind passes the spec gate but the generated `py-fastapi` plan is
-  refused with `observability-archive-unsupported`.
+- `archive.kind`: `filesystem`, `s3`, `gcs` or `azure-blob`. The generated runtime loads the
+  matching optional adapter at startup; the base runtime installs no cloud SDK, and a missing
+  adapter reports `adapter-not-installed` on the archive status rather than failing requests.
+  Python installs `aid-runtime-python[archive-s3]`, `[archive-gcs]` or `[archive-azure]`; the
+  TypeScript runtime lists `@aws-sdk/client-s3`, `@google-cloud/storage`, and
+  `@azure/identity` + `@azure/storage-blob` as optional peers. Credentials come only from the
+  platform identity chain (`AWS_REGION`/profile/role, Application Default Credentials,
+  `DefaultAzureCredential` or `AZURE_STORAGE_CONNECTION_STRING` for emulators), never from the
+  spec, a CLI flag or a log line.
 - `archive.uriEnv`: the **name** of the environment variable holding the destination root. It is
-  never the path or a credential. `managed: true` and `retentionDays` are reserved for Phase 3 and
-  refused by the Phase 2 generator with `observability-archive-managed-unsupported`; the IR gates
-  still validate their shape.
+  never the path or a credential. Accepted values are an absolute path or `file://` URI for
+  `filesystem`, `s3://<bucket>/<prefix>` for `s3`, `gs://<bucket>/<prefix>` (or `gcs://`) for
+  `gcs`, and `azure://<account>/<container>/<prefix>` (or the `https://<account>.blob.core.windows.net`
+  form) for `azure-blob`.
+- `archive.managed: true` and optional `archive.retentionDays`: see
+  [Managed bucket](#managed-bucket-opentofu-on-aws-or-gcp). The IR gates refuse managed on
+  anything but `s3` on AWS or `gcs` on GCP, refuse Kubernetes targets, refuse a cloud mismatch,
+  and refuse `retentionDays` without `managed`.
 - `archive.sampleRate`: deterministic sampling in `(0, 1]`, default `1`. The decision is
   `SHA-256(trace_id)` (or `SHA-256(seed:trace_id)`) read as a 64-bit fraction, inherited by every
   span of the trace: a sampled trace is archived completely and a rejected trace writes nothing.
@@ -54,13 +65,19 @@ The build refuses contradictions before generation: an archive beside `trace: fa
 `managed: true` on a kind or backend that cannot provision it (`ir/archive-managed-unsupported`),
 `retentionDays` without `managed: true` (`ir/archive-retention-unmanaged`), an `enterprise` archive
 recording redacted content with an empty `redact` set (`ir/archive-content-unredacted`), and
-redacted content capture beside `trace: false` (`ir/trace-content-off`). `py-fastapi` declares the
-`trace-archive` capability; a target that does not declare it is refused by the capability gate
-before it emits any code.
+redacted content capture beside `trace: false` (`ir/trace-content-off`). Both `py-fastapi` and
+`ts-vercel` declare the `trace-archive` capability. The generated lifecycle must be able to flush
+the writer: `py-fastapi` refuses `serverless` and `edge` deployments with
+`observability-archive-unsupported` (batch workloads get the inline `start_observability()` /
+`shutdown_observability()` pair), and `ts-vercel` refuses an `edge` deployment because its
+archive writer needs the Node runtime. A `kubernetes` target is emitted as a Helm chart and
+supports only a bring-your-own filesystem volume or object store; managed buckets are refused at
+plan time on Helm and CDK.
 
 ## What gets written
 
-The Python runtime's archive writer is separate from the synchronous local JSONL sink. Request
+Both runtimes implement the same wire format: the Python runtime's archive writer and the
+TypeScript `archive.ts` writer are separate from the synchronous local JSONL sink. Request
 threads hand finished spans to a background writer with a bounded trace queue. Complete traces are
 buffered per trace id, rotated into segments by size or age, gzip-compressed, fsynced and renamed
 into place, and a manifest is written last:
@@ -91,16 +108,22 @@ when it starts.
   "redaction": ["email"],
   "truncated": false,
   "sample_rate": 0.25,
-  "aid_version": "0.1.223"
+  "aid_version": "0.1.224"
 }
 ```
 
 The generated `app/generated/observability.py` exposes `start_archive()`,
 `archive_export_status()` and `start_observability()`, which starts the archive writer beside the
-OTLP exporters; `shutdown_observability()` flushes queued work with a timeout. An undeclared
+OTLP exporters; `shutdown_observability()` flushes queued work with a timeout. `py-fastapi` batch
+entrypoints call `start_observability()` before the job loop and `shutdown_observability()` in a
+`finally`. The generated `ts-vercel` `app/generated/observability.ts` exposes `startArchive()`,
+`archiveStatus()`, `startObservability()` (returning `{ traces, metrics, archive }`) and
+`flushArchive(timeoutMs)`; generated route handlers start it once, perform a bounded inline
+archive flush after each request, and `flushTelemetry()`/`shutdownObservability()` flush it on
+shutdown. An undeclared
 archive, unset destination or unwritable spool reports a status (`configured: false`, a `reason`
 such as `uri-env-unset`, `uri-invalid`, `spool-unavailable` or `adapter-not-installed`, and a
-`detail`) rather than failing a request. `ArchiveStatus.as_dict()` contains only the variable name
+`detail`) rather than failing a request. Both runtimes' status objects contain only the variable name
 (`uriEnv`) and counters (`queued_segments`, `uploaded_segments`, `dropped_segments`,
 `last_error_class`, `last_success_at`) — never the destination, credentials or payloads.
 
@@ -108,7 +131,7 @@ Runtime knobs live in the environment, not in the spec:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AID_TRACE_ARCHIVE_URI` (or the declared `uriEnv`) | unset | destination root: an absolute path or `file://` URI for a filesystem archive |
+| `AID_TRACE_ARCHIVE_URI` (or the declared `uriEnv`) | unset | destination root in the form named by `archive.kind` |
 | `AID_TRACE_ARCHIVE_SPOOL_DIR` | system temp directory under `aid-trace-archive` | local spool for sealed segments awaiting upload |
 | `AID_TRACE_ARCHIVE_SEGMENT_MAX_BYTES` | 4 MiB | rotate an active segment once its uncompressed JSONL input reaches this size |
 | `AID_TRACE_ARCHIVE_SEGMENT_MAX_AGE_SECONDS` | 300 | rotate an active segment after this many seconds |
@@ -120,17 +143,43 @@ stop the service from serving. `aid doctor` checks the entrypoint calls the arch
 `start_observability()`), that it calls `shutdown_observability()`, and lists the declared `uriEnv`
 name as a required environment variable without ever printing a value.
 
-For production, `uriEnv` must point at a durable shared volume mounted into the workload. A
-container-local disk or an `emptyDir` is not production storage — it disappears when the workload
-moves or restarts. AID does not provision NFS/SMB/Azure Files/EFS shares; mount the operator's
-volume and set `uriEnv` to the mounted path. For a service whose workload cannot mount a persistent
-volume at all, wait for the object-storage adapter rather than writing to ephemeral disk.
+## Managed bucket (OpenTofu on AWS or GCP)
+
+With `managed: true`, `aid infra gen --iac tofu` emits a private, versioned, encrypted bucket in
+the same environment and project, separate from any `deployment.audit` sink:
+
+- AWS `s3`: `aws_s3_bucket` with public access blocked, server-side encryption, versioning and a
+  lifecycle expiry when `retentionDays` is set.
+- GCP `gcs`: `google_storage_bucket` with uniform bucket-level access, public access prevention,
+  versioning and lifecycle when `retentionDays` is set.
+
+The bucket name is an operator input (`archive_bucket_name` in the OpenTofu env root), never
+derived, because object-store bucket names are globally unique. The compute modules inject the
+declared `uriEnv` value with the managed destination and attach a write-only grant scoped to the
+archive prefix only: `s3:PutObject` on AWS and `roles/storage.objectCreator` on GCP. No workload
+gets read, list or delete permission; read access belongs to the operator and the CLI identity.
+`aid infra gen` refuses managed archives for `--iac cdk` or `--iac helm` with
+`cli/infra-archive-unsupported`, and refuses a managed kind/cloud mismatch (`filesystem`,
+`azure-blob`, AWS with `gcs`, GCP with `s3`, Kubernetes targets) at plan time. A bring-your-own
+archive emits no bucket module: set `uriEnv` yourself and grant the workload only prefix write.
+
+## Production filesystem requirement
+
+For a `filesystem` archive, `uriEnv` must point at a durable shared volume mounted into the
+workload. A container-local disk or an `emptyDir` is not production storage — it disappears when
+the workload moves or restarts. AID does not provision NFS/SMB/Azure Files/EFS shares; mount the
+operator's volume and set `uriEnv` to the mounted path. Generated infrastructure guidance states
+this requirement, and `aid infra gen` emits it beside the deployment notes. The Helm chart carries
+`extraVolumes` and `extraVolumeMounts` (global and per-service) so an operator can attach a
+PersistentVolumeClaim backed by EFS, Filestore, Azure Files or another file-share driver; point
+`uriEnv` at the mounted path inside the container. A cloud object store (`s3`, `gcs` or
+`azure-blob`) needs no volume.
 
 ## Pull a bounded window
 
-`aid trace pull` reads a local or mounted archive prefix and copies the selected segments into a
-flat local directory. It never deletes, moves or edits the source, never reads an orphan data
-object, and takes no credentials on the command line.
+`aid trace pull` reads a local/mounted archive prefix or an object-store prefix and copies the
+selected segments into a flat local directory. It never deletes, moves or edits the source, never
+reads an orphan data object, and takes no credentials on the command line.
 
 ```sh
 aid trace pull \
@@ -141,9 +190,18 @@ aid trace pull \
   --verify --json
 ```
 
-- `--from` accepts a local path or `file://` URI in this release. Provider URIs (`s3://`, `gs://`,
-  `azure://`) answer `cli/trace-pull-adapter-missing` with exit `2` until their optional adapter
-  packages ship.
+- `--from` accepts a local path or `file://` URI, `s3://<bucket>/<prefix>`,
+  `gs://<bucket>/<prefix>` (`gcs://` alias), or `azure://<account>/<container>/<prefix>`
+  (`az://`, `azure-blob://` or `https://<account>.blob.core.windows.net/<container>/<prefix>`).
+  Provider URIs are read through separate optional packages —
+  `@aid-framework/trace-provider-s3`, `@aid-framework/trace-provider-gcs` and
+  `@aid-framework/trace-provider-azure` — installed beside `aid`; the base install carries no cloud
+  SDK. A missing provider package reports `cli/trace-pull-adapter-missing` with exit `2` and the
+  install command. Provider listings only read `.manifest.json` objects under the prefix, retry
+  transient failures with bounded backoff, and never include an SDK message, response body,
+  credential or destination URI in an error. Credentials come from the standard SDK identity
+  chain (AWS default chain/`AWS_ENDPOINT_URL` for S3-compatible stores, Application Default
+  Credentials/`STORAGE_EMULATOR_HOST`, `DefaultAzureCredential`/`AZURE_STORAGE_CONNECTION_STRING`).
 - Only manifests are listed. Each is validated against `aid.trace-archive.v1`; malformed manifests
   are reported with `cli/trace-pull-manifest-invalid` and counted as failures.
 - `--since` and `--until` select manifests whose `started_at`/`ended_at` overlap the inclusive
@@ -213,10 +271,20 @@ text and application-written log lines are not covered by field redaction. There
 mode; `content: redacted` is the widest capture a `0.41` document can declare, and an enterprise
 archive with redacted content requires a non-empty `observability.redact` set.
 
-## Provider connection refused, and why
+## Provider packages and identity
 
-`s3://`, `gs://` and `azure://` sources are refused now rather than silently treated as local
-paths. The CLI's base install carries no cloud SDKs; Phase 3 adds optional provider packages that
-use the standard environment/identity chain (never CLI flags, spec fields or logs) and the matching
-runtime extras and bucket grants. Until then, mount the archive volume and pull from its local path
-— the format and reader behavior will not change.
+The provider packages are optional so the base CLI stays free of cloud SDKs. Install just the one
+for the store your archive lives in:
+
+```sh
+npm install @aid-framework/trace-provider-s3 @aws-sdk/client-s3
+npm install @aid-framework/trace-provider-gcs @google-cloud/storage
+npm install @aid-framework/trace-provider-azure @azure/identity @azure/storage-blob
+```
+
+Authentication is always delegated to the official SDK's environment/identity chain. No
+credential belongs in the spec, a `uriEnv` value, a provider URI, a CLI flag or a log line. For
+the archive writer, the same rule holds: install the matching runtime extra (Python) or optional
+SDK peers (TypeScript), give the workload identity a write-only prefix grant, and set only the
+non-secret destination URI in `uriEnv`. Errors from providers and archive adapters carry a safe
+provider/operation/class/status shape and never echo the destination or a response body.

@@ -2,10 +2,14 @@
 // Owned by the generator: regenerate with `aid gen`. See aid.manifest.json.
 
 import {
+  type ArchiveStatus,
+  archiveExportStatus,
+  configureArchive,
   configureContentPolicy,
   configureExport,
   configureMetrics,
   type ExportStatus,
+  flushArchive,
   flushLocalTrace,
   flushObservability,
   shutdownObservability,
@@ -39,6 +43,7 @@ export function generatedCapabilities(): Record<string, unknown> {
         'rerank',
         'streaming',
         'tool-calling',
+        'trace-archive',
       ],
       unwired: [],
     },
@@ -92,16 +97,50 @@ export function metricsExportStatus(serviceName: string): ExportStatus {
 }
 
 /**
- * Install the exporters this document declared and report each signal status. Call
- * once at startup, before serving; call `shutdownObservability` on the shutdown
- * lifecycle so buffered spans and metrics are flushed instead of lost.
+ * Apply the declared content policy and start the evaluation archive writer. Call it
+ * once at startup; `startObservability` calls it for you. An undeclared archive, an
+ * unset destination variable or an unwritable spool comes back as a status rather
+ * than raising, and request handling is unaffected. The destination variable and any
+ * credentials are never echoed in the status.
+ */
+export function startArchive(serviceName: string, deployment = 'api'): ArchiveStatus {
+  configureContentPolicy({ content: null });
+  return configureArchive({
+    serviceName,
+    project: 'support-copilot-ts',
+    deployment,
+    declared: null,
+    uriEnv: 'AID_TRACE_ARCHIVE_URI',
+    sampleRate: 1,
+    content: 'none',
+    redaction: [],
+    managed: false,
+    retentionDays: null,
+  });
+}
+
+/**
+ * Report the archive configuration, reason and counters as a status safe to log or
+ * expose on a health endpoint. It names the destination variable, never its value,
+ * and never includes span payloads or credentials.
+ */
+export function archiveStatus(): ArchiveStatus {
+  return archiveExportStatus();
+}
+
+/**
+ * Install the exporters and archive writer this document declared and report each
+ * signal status. Call once at startup, before serving; call `shutdownObservability`
+ * on the shutdown lifecycle so buffered spans, metrics and archive segments are
+ * flushed instead of lost.
  */
 export function startObservability(serviceName: string): {
   readonly traces: ExportStatus;
   readonly metrics: ExportStatus;
+  readonly archive: ArchiveStatus;
 } {
-  configureContentPolicy({ content: null });
   return {
+    archive: startArchive(serviceName),
     traces: tracingExportStatus(serviceName),
     metrics: metricsExportStatus(serviceName),
   };
@@ -120,8 +159,9 @@ export function startRouteObservability(): void {
 }
 
 /**
- * Flush buffered OTLP spans/metrics and the local JSONL sink. Every generated route
- * awaits this after its server span ends. The timeout bounds each exporter flush, and
+ * Flush buffered OTLP spans/metrics, the local JSONL sink and the archive spool. Every
+ * generated route awaits this after its server span ends, which is the inline flush
+ * contract serverless hosts rely on. The timeout bounds each exporter flush, and
  * telemetry can never fail the request that produced it.
  */
 export async function flushTelemetry(timeoutMs = 5000): Promise<void> {
@@ -131,6 +171,11 @@ export async function flushTelemetry(timeoutMs = 5000): Promise<void> {
     // Telemetry must never fail the request that produced it.
   }
   await flushLocalTrace();
+  try {
+    await flushArchive(timeoutMs);
+  } catch {
+    // Archive failures are reported through archiveStatus(); the request still succeeds.
+  }
 }
 
 export { flushObservability, shutdownObservability };

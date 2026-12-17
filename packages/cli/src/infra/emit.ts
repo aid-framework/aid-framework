@@ -422,6 +422,15 @@ export interface DeployTfvars {
    * with the module's snake_case key, like every other tfvar.
    */
   readonly audit?: { readonly sink: DeployAudit['sink']; readonly retention_days?: number };
+  /**
+   * The managed trace archive settings, or absent when the archive is bring-your-own or
+   * undeclared. An operator supplies `archive_bucket_name` alongside this in the env root.
+   */
+  readonly archive?: {
+    readonly kind: 's3' | 'gcs';
+    readonly uri_env: string;
+    readonly retention_days?: number;
+  };
 }
 
 /**
@@ -766,6 +775,18 @@ export function tfvars(plan: DeployPlan): DeployTfvars {
               : { retention_days: plan.audit.retentionDays }),
           },
         }),
+    ...(plan.archive?.managed === true &&
+    (plan.archive.kind === 's3' || plan.archive.kind === 'gcs')
+      ? {
+          archive: {
+            kind: plan.archive.kind,
+            uri_env: plan.archive.uriEnv,
+            ...(plan.archive.retentionDays === undefined
+              ? {}
+              : { retention_days: plan.archive.retentionDays }),
+          },
+        }
+      : {}),
   };
 }
 
@@ -1011,6 +1032,13 @@ function readme(plan: DeployPlan, cloud: Cloud): string {
             : '| `modules/audit/` | The audit destination a `deployment.audit` sink pins: a CloudWatch log group or an S3 archive bucket. |',
         ]
       : []),
+    ...(modules.archive
+      ? [
+          cloud === 'gcp'
+            ? '| `modules/archive/` | The managed evaluation trace archive bucket for `observability.archive`: private GCS bucket, lifecycle retention and workload `objectCreator` grants scoped to the archive prefix. |'
+            : '| `modules/archive/` | The managed evaluation trace archive bucket for `observability.archive`: private S3 bucket, lifecycle retention and workload `s3:PutObject` grants scoped to the archive prefix. |',
+        ]
+      : []),
     ...(modules.alerts
       ? [
           cloud === 'gcp'
@@ -1163,6 +1191,59 @@ function readme(plan: DeployPlan, cloud: Cloud): string {
                 'keeps its route through `app.main:app`, so a project that exposes one needs a',
                 '`serverless` or `container` deployment as well.',
                 '',
+              ]
+            : []),
+          ...(modules.archive
+            ? [
+                'The managed evaluation trace archive is a private bucket for this environment,',
+                'separate from any `deployment.audit` sink. Set `archive_bucket_name` in the env',
+                'root: an object-store name is globally unique, so it is never derived. The module',
+                'exports `archive_destination` and the compute modules receive it as an input,',
+                'inject the declared `uriEnv` value into each workload and attach a write-only',
+                'grant scoped to the archive prefix (`s3:PutObject` on AWS,',
+                '`roles/storage.objectCreator` on GCP). No workload gets read, list or delete',
+                'access; read/ship permission belongs to the operator and the CLI identity.',
+                'Retention, when declared, is a bucket lifecycle expiry rather than a runtime',
+                'promise. A bring-your-own archive emits no bucket module: set `uriEnv` through',
+                'the deployment environment or platform configuration and grant the workload your',
+                'own write-only permission on the prefix.',
+                '',
+                ...(cloud === 'aws'
+                  ? [
+                      'A filesystem archive needs a persistent mount, not container-local disk:',
+                      'mount EFS, Google Filestore, Azure Files or a Kubernetes PersistentVolume',
+                      'into the workload and point `uriEnv` at the mounted path. `emptyDir` or the',
+                      'container filesystem is not durable production storage and does not survive',
+                      'a task replacement.',
+                      '',
+                    ]
+                  : [
+                      'A filesystem archive needs a persistent mount, not container-local disk:',
+                      'mount Filestore, Azure Files or a Kubernetes PersistentVolume into the',
+                      'workload and point `uriEnv` at the mounted path. The container filesystem is',
+                      'not durable production storage and does not survive a task replacement.',
+                      '',
+                    ]),
+              ]
+            : []),
+          ...(plan.archive !== undefined && !modules.archive
+            ? [
+                'The evaluation trace archive destination is bring-your-own: no bucket module',
+                'is emitted. Set the declared `uriEnv` variable through the deployment',
+                'environment or platform configuration, and scope the workload identity to a',
+                'write-only grant on the configured prefix. Read/list access belongs to the',
+                'operator and the CLI identity.',
+                '',
+                ...(plan.archive.kind === 'filesystem'
+                  ? [
+                      'A filesystem archive needs a persistent mount, not container-local disk:',
+                      'mount EFS, Filestore, Azure Files or a Kubernetes PersistentVolume into the',
+                      'workload and point `uriEnv` at the mounted path. `emptyDir` or the',
+                      'container filesystem is not durable production storage and does not',
+                      'survive a task replacement.',
+                      '',
+                    ]
+                  : []),
               ]
             : []),
           ...(modules.knowledgeBase

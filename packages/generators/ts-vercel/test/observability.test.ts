@@ -185,7 +185,7 @@ describe('the generated route lifecycle', () => {
   });
 });
 
-describe('content policy and archive refusals (spec 0.41)', () => {
+describe('content policy and archive wiring (spec 0.41)', () => {
   it('wires a declared content policy into the generated startup helper and report', () => {
     const ir = irForSpecText(
       exportedSpecText({
@@ -206,10 +206,68 @@ describe('content policy and archive refusals (spec 0.41)', () => {
     expect(helper).toContain('configureContentPolicy');
   });
 
-  it('refuses an archive declaration because ts-vercel emits no archive wiring', () => {
+  it('accepts an archive declaration and wires the writer, status and inline flush', () => {
+    const ir = irForSpecText(
+      exportedSpecText({
+        version: '0.41',
+        lines: [
+          '  content: redacted',
+          '  redact: [subject]',
+          '  archive:',
+          '    kind: filesystem',
+          '    uriEnv: AID_TRACE_ARCHIVE_URI',
+          '    sampleRate: 0.25',
+        ],
+      }),
+    );
+    expect(checkObservability(ir)).toEqual([]);
+    expect(() => planTsVercel(ir)).not.toThrow();
+    const helper = emitted(ir, '/generated/observability.ts') ?? '';
+    expect(helper).toContain('export function startArchive(');
+    expect(helper).toContain("declared: 'filesystem'");
+    expect(helper).toContain("uriEnv: 'AID_TRACE_ARCHIVE_URI'");
+    expect(helper).toContain('sampleRate: 0.25');
+    expect(helper).toContain("content: 'redacted'");
+    expect(helper).toContain("redaction: ['subject']");
+    expect(helper).toContain('managed: false');
+    expect(helper).toContain('retentionDays: null');
+    expect(helper).toContain('export function archiveStatus(): ArchiveStatus');
+    expect(helper).toContain('archive: startArchive(serviceName)');
+    expect(helper).toContain('await flushArchive(timeoutMs)');
+    expect(helper).toMatch(/archive:\s*\{/);
+    expect(helper).toContain("'trace-archive'");
+  });
+
+  it('passes a managed archive and its retention window through to the runtime', () => {
+    const ir = irForSpecText(
+      exportedSpecText({
+        version: '0.41',
+        lines: [
+          '  archive:',
+          '    kind: s3',
+          '    uriEnv: AID_TRACE_ARCHIVE_URI',
+          '    managed: true',
+          '    retentionDays: 30',
+        ],
+      }),
+    );
+    expect(checkObservability(ir)).toEqual([]);
+    const helper = emitted(ir, '/generated/observability.ts') ?? '';
+    expect(helper).toContain("declared: 's3'");
+    expect(helper).toContain('managed: true');
+    expect(helper).toContain('retentionDays: 30');
+    // An archive with no explicit content policy records metadata only.
+    expect(helper).toContain("content: 'none'");
+    expect(helper).toContain("configureContentPolicy({ content: 'none' });");
+  });
+
+  it('refuses an archive on an edge deployment because the writer needs Node APIs', () => {
     const base = example().ir;
     const ir: IR = {
       ...base,
+      deployments: base.deployments.map((deployment, index) =>
+        index === 0 ? { ...deployment, target: 'edge' as const } : deployment,
+      ),
       observability: {
         ...base.observability,
         archive: { kind: 'filesystem', uriEnv: 'AID_TRACE_ARCHIVE_URI', sampleRate: 1 },
@@ -217,27 +275,13 @@ describe('content policy and archive refusals (spec 0.41)', () => {
     };
     const problems = checkObservability(ir);
     expect(problems.map((entry) => entry.code)).toContain('observability-archive-unsupported');
-    expect(
-      problems.find((entry) => entry.code === 'observability-archive-unsupported')?.message,
-    ).toContain('emits no archive wiring');
+    expect(problems[0]?.message).toContain('Node runtime');
   });
 
-  it('reports both archive and managed refusals for a managed archive', () => {
-    const base = example().ir;
-    const ir: IR = {
-      ...base,
-      observability: {
-        ...base.observability,
-        archive: {
-          kind: 's3',
-          uriEnv: 'AID_TRACE_ARCHIVE_URI',
-          sampleRate: 1,
-          managed: true,
-        },
-      },
-    };
-    const codes = checkObservability(ir).map((entry) => entry.code);
-    expect(codes).toContain('observability-archive-unsupported');
-    expect(codes).toContain('observability-archive-managed-unsupported');
+  it('keeps the archive helper present but undeclared when no archive is configured', () => {
+    const helper = emitted(irForSpecText(exampleSpecText()), '/generated/observability.ts') ?? '';
+    expect(helper).toContain('export function startArchive(');
+    expect(helper).toContain('declared: null');
+    expect(helper).not.toContain('archive: { kind:');
   });
 });

@@ -171,6 +171,8 @@ describe('the engine seam', () => {
       readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
     ) as { peerDependencies: Record<string, string> };
     const declared = Object.entries(manifest.peerDependencies)
+      // Archive destination SDKs are optional range-pinned peers, not exact harness pins.
+      .filter(([, range]) => /^\d+\.\d+\.\d+$/.test(range))
       .map(([name, range]) => `${name}@${range}`)
       .sort();
     expect(DEEPAGENTS_PIN).toBe(manifest.peerDependencies.deepagents);

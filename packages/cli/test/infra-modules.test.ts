@@ -1203,6 +1203,7 @@ describe('modulesOf, the seam emit.ts reads', () => {
       knowledgeBase: false,
       gateway: false,
       modelArmor: false,
+      archive: false,
       alerts: false,
     });
     expect(modulesOf(planOf('serverless', 'container'))).toEqual({
@@ -1215,6 +1216,7 @@ describe('modulesOf, the seam emit.ts reads', () => {
       knowledgeBase: false,
       gateway: false,
       modelArmor: false,
+      archive: false,
       alerts: false,
     });
     expect(modulesOf(planOf('batch'))).toEqual({
@@ -1227,6 +1229,7 @@ describe('modulesOf, the seam emit.ts reads', () => {
       knowledgeBase: false,
       gateway: false,
       modelArmor: false,
+      archive: false,
       alerts: false,
     });
     expect(modulesOf(planOf('edge'))).toEqual({
@@ -1239,6 +1242,7 @@ describe('modulesOf, the seam emit.ts reads', () => {
       knowledgeBase: false,
       gateway: false,
       modelArmor: false,
+      archive: false,
       alerts: false,
     });
     // A runtime service belongs to the runtime module, not the compute module: the flag
@@ -1253,6 +1257,7 @@ describe('modulesOf, the seam emit.ts reads', () => {
       knowledgeBase: false,
       gateway: false,
       modelArmor: false,
+      archive: false,
       alerts: false,
     });
   });
@@ -1272,6 +1277,7 @@ describe('modulesOf, the seam emit.ts reads', () => {
       knowledgeBase: false,
       gateway: false,
       modelArmor: false,
+      archive: false,
       alerts: false,
     });
     expect(modulesOf(planOf('serverless'), 'gcp')).toEqual({
@@ -1284,6 +1290,7 @@ describe('modulesOf, the seam emit.ts reads', () => {
       knowledgeBase: false,
       gateway: false,
       modelArmor: false,
+      archive: false,
       alerts: false,
     });
     expect(modulesOf(planOf('batch'), 'gcp')).toEqual({
@@ -1296,6 +1303,7 @@ describe('modulesOf, the seam emit.ts reads', () => {
       knowledgeBase: false,
       gateway: false,
       modelArmor: false,
+      archive: false,
       alerts: false,
     });
     expect(modulesOf(planOf('edge'), 'gcp')).toEqual({
@@ -1308,6 +1316,7 @@ describe('modulesOf, the seam emit.ts reads', () => {
       knowledgeBase: false,
       gateway: false,
       modelArmor: false,
+      archive: false,
       alerts: false,
     });
     // The runtime's cloud decides, not the target it happens to share with Cloud Run.
@@ -1324,6 +1333,7 @@ describe('modulesOf, the seam emit.ts reads', () => {
       knowledgeBase: false,
       gateway: false,
       modelArmor: false,
+      archive: false,
       alerts: false,
     });
   });

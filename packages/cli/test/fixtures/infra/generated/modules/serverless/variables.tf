@@ -120,3 +120,15 @@ variable "knowledge_bases" {
   }))
   default = {}
 }
+
+variable "archive" {
+  description = "The managed trace archive destination this module writes under. Null when none is managed."
+  type = object({
+    kind        = string
+    uri_env     = string
+    destination = string
+    bucket      = string
+    prefix      = string
+  })
+  default = null
+}

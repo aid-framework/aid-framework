@@ -13,6 +13,11 @@ import type { ModuleFile } from './hcl.js';
 
 export { AGENT_RUNTIME_MODULE_DIR, emitAgentRuntimeModule } from './agent-runtime.js';
 export { ALERTS_MODULE_DIR, emitAlertsModule } from './alerts.js';
+export {
+  ARCHIVE_MODULE_DIR,
+  emitArchiveModule,
+  hasManagedArchive,
+} from './archive.js';
 export { AUDIT_MODULE_DIR, emitAuditModule } from './audit.js';
 export { BATCH_MODULE_DIR, emitBatchModule } from './batch.js';
 export {
@@ -46,6 +51,7 @@ export { emitVertexRagModule, VERTEX_RAG_MODULE_DIR } from './vertex-rag.js';
 
 import { emitAgentRuntimeModule } from './agent-runtime.js';
 import { emitAlertsModule } from './alerts.js';
+import { emitArchiveModule, hasManagedArchive } from './archive.js';
 import { emitAuditModule } from './audit.js';
 import { emitBatchModule } from './batch.js';
 import { emitCdkModules } from './cdk.js';
@@ -87,6 +93,8 @@ export function modulesOf(
   modelArmor: boolean;
   /** An audit destination the document pinned, which both clouds can create. */
   audit: boolean;
+  /** A managed trace archive bucket this plan owns; bring-your-own emits no module. */
+  archive: boolean;
   /** At least one declared alert, which both clouds can create. */
   alerts: boolean;
 } {
@@ -122,6 +130,7 @@ export function modulesOf(
     // Not cloud-gated: `profileGate` has already refused a sink the pinned cloud cannot
     // create, so by here the plan's destination is one this cloud has a module for.
     audit: plan.audit !== undefined,
+    archive: hasManagedArchive(plan, cloud),
 
     // Not cloud-gated either: `observability/alerts` has already refused an alert on a
     // document that exports nothing, and a spec that declares any alert therefore asks
@@ -141,6 +150,7 @@ export function emitProviderModules(plan: DeployPlan, cloud: Cloud = DEFAULT_CLO
         ...emitModelArmorModule(plan),
         ...emitAgentRuntimeModule(plan, cloud),
         ...emitAuditModule(plan, cloud),
+        ...emitArchiveModule(plan, cloud),
         ...emitAlertsModule(plan, cloud),
       ]
     : [
@@ -156,6 +166,7 @@ export function emitProviderModules(plan: DeployPlan, cloud: Cloud = DEFAULT_CLO
         ...emitAgentRuntimeModule(plan, 'aws'),
         ...emitCdkModules(plan, cloud),
         ...emitAuditModule(plan, cloud),
+        ...emitArchiveModule(plan, cloud),
         ...emitAlertsModule(plan, cloud),
       ];
 }

@@ -70,6 +70,7 @@ export const TS_VERCEL_CAPABILITIES = [
   'agents',
   'cursor-memory',
   'metrics',
+  'trace-archive',
 ] as const;
 
 export const TS_VERCEL_MANIFEST_INPUT: GeneratorManifestInput = {

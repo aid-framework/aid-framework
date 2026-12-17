@@ -9,6 +9,9 @@
     { "path": "packages/generators/py-fastapi" },
     { "path": "packages/generators/ts-vercel" },
     { "path": "packages/cli" },
+    { "path": "packages/trace-provider-s3" },
+    { "path": "packages/trace-provider-gcs" },
+    { "path": "packages/trace-provider-azure" },
     { "path": "runtimes/typescript" }
   ]
 }

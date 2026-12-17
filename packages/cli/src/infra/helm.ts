@@ -212,11 +212,23 @@ function deploymentTemplate(plan: DeployPlan, service: DeployService): string {
     '          volumeMounts:',
     '            - name: tmp',
     '              mountPath: /tmp',
+    '            {{- with (dig "extraVolumeMounts" (list) .Values) }}',
+    '            {{- toYaml . | nindent 12 }}',
+    '            {{- end }}',
+    `            {{- with (dig "services" ${key} "extraVolumeMounts" (list) .Values) }}`,
+    '            {{- toYaml . | nindent 12 }}',
+    '            {{- end }}',
     '      volumes:',
     '        # A scratch directory that dies with the pod. It is what makes',
     '        # `readOnlyRootFilesystem: true` workable once the operator enables it.',
     '        - name: tmp',
     '          emptyDir: {}',
+    '        {{- with (dig "extraVolumes" (list) .Values) }}',
+    '        {{- toYaml . | nindent 8 }}',
+    '        {{- end }}',
+    `        {{- with (dig "services" ${key} "extraVolumes" (list) .Values) }}`,
+    '        {{- toYaml . | nindent 8 }}',
+    '        {{- end }}',
     '',
   ].join('\n');
 }
@@ -472,6 +484,14 @@ function valuesYaml(plan: DeployPlan, services: readonly DeployService[]): strin
     '  # behalf, because it has not run your app on a pod.',
     '  readOnlyRootFilesystem: false',
     '',
+    '# Extra volumes and mounts rendered into every workload pod, in standard Kubernetes',
+    '# volume syntax. Per-service lists under `services.<id>` are rendered as well and',
+    '# combined with these. A filesystem trace archive needs a persistent volume here',
+    '# (a PersistentVolumeClaim, EFS/Filestore/Azure Files driver): `emptyDir` and the',
+    '# container filesystem are not durable and lose segments when a pod is replaced.',
+    'extraVolumes: []',
+    'extraVolumeMounts: []',
+    '',
     'services:',
   ];
   for (const service of services) {
@@ -491,6 +511,11 @@ function valuesYaml(plan: DeployPlan, services: readonly DeployService[]): strin
     lines.push('      # app does not serve: name one your `app/main.py` answers and the pod is');
     lines.push('      # restarted when it stops answering.');
     lines.push('      path: ""');
+    lines.push(
+      '    # Extra volumes/mounts for this workload only, combined with the top-level lists.',
+    );
+    lines.push('    extraVolumes: []');
+    lines.push('    extraVolumeMounts: []');
     if (ingress !== undefined) {
       lines.push('    ingress:');
       lines.push(`      host: ${quote(ingress.host)}`);
@@ -596,6 +621,18 @@ function chartReadme(plan: DeployPlan, services: readonly DeployService[]): stri
     '- **The ingress class.** `values.yaml` carries the class each Ingress names, so the',
     '  cluster must run that controller. A class the cluster does not have leaves the Ingress',
     '  `Accepted: False` rather than falling back to a default.',
+    '- **Volumes for a filesystem archive.** `emptyDir` and the container filesystem are not',
+    '  durable production storage: a rescheduled pod loses anything written there. A',
+    '  filesystem archive needs a persistent mount (a PersistentVolumeClaim backed by EFS,',
+    '  Filestore, Azure Files or another file-share driver) added under `extraVolumes` and',
+    '  `extraVolumeMounts`, with the archive URI variable pointing at the mounted path inside',
+    '  the container. A cloud object store (`s3`, `gcs` or `azure-blob`) needs no volume:',
+    '  supply the destination and workload identity through the platform configuration.',
+    '- **The trace archive destination.** When the spec declares `observability.archive`,',
+    '  set the named `uriEnv` variable in `existingConfigMap` or `existingSecret` for a',
+    '  bring-your-own destination. A managed archive bucket is emitted only by the OpenTofu',
+    '  backend; this chart refuses a managed archive at plan time rather than pretending to',
+    '  create one.',
     '- **The network policy.** A policy is emitted only for a deployment whose spec asked for',
     '  a restriction (`network.ingress: internal` or `network.egress: declared-only`), and it',
     '  is a request to the CNI rather than a guarantee. Calico, Cilium and Antrea enforce it;',

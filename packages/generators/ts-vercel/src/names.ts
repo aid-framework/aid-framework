@@ -399,6 +399,7 @@ export const TARGET_WIRED_CAPABILITIES = [
   'rerank',
   'streaming',
   'tool-calling',
+  'trace-archive',
 ] as const;
 
 /** Every alias a pipeline step or prompt can name. */

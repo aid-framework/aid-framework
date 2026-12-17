@@ -117,6 +117,7 @@ describe('the declaration', () => {
         'rerank',
         'streaming',
         'tool-calling',
+        'trace-archive',
       ],
       emitsAgainst: { structuredOutput: 'zod', tracing: 'otel-genai' },
       output: { root: 'app', generatedDir: 'generated', businessDir: 'business' },
@@ -210,6 +211,7 @@ describe('the capability discipline', () => {
       'rerank',
       'streaming',
       'tool-calling',
+      'trace-archive',
     ]);
   });
 

@@ -104,6 +104,9 @@ export const CLI_DIAGNOSTIC_CODES = {
   infraKnowledgeBaseUnsupported: 'cli/infra-knowledge-base-unsupported',
   infraRuntimeUnsupported: 'cli/infra-runtime-unsupported',
   infraGatewayUnsupported: 'cli/infra-gateway-unsupported',
+  // A managed trace archive bucket exists only where the chosen backend and cloud can
+  // create it and grant the workload write-only access to its prefix.
+  infraArchiveUnsupported: 'cli/infra-archive-unsupported',
   infraKnowledgeBaseDestroy: 'cli/infra-knowledge-base-destroy',
   // The `helm` backend emits a workload chart and nothing else. Each of these names a
   // spec construct the chart does not render, because emitting a chart that silently

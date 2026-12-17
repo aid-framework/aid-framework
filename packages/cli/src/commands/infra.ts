@@ -316,6 +316,30 @@ function generate(context: CliContext, options: InfraOptions, cloud: Cloud): Com
 
   const deployPlan = buildDeployPlan(lowered.ir);
 
+  // A managed trace archive is an object-store bucket in the cloud and backend that can
+  // create it and attach a write-only prefix grant to every workload. Refuse the
+  // combination here, before anything is emitted, rather than emitting a destination no
+  // runtime in this tree can write to.
+  const archiveProblem = managedArchiveProblem(
+    deployPlan,
+    cloud,
+    options.iac as IacBackend | undefined,
+  );
+  if (archiveProblem !== undefined) {
+    return outcome({
+      command,
+      exitCode: EXIT_USAGE,
+      fields,
+      diagnostics: [
+        cliError({
+          code: CLI_DIAGNOSTIC_CODES.infraArchiveUnsupported,
+          message: archiveProblem.message,
+          hint: archiveProblem.hint,
+        }),
+      ],
+    });
+  }
+
   // The chart renders Deployments, Services and Ingresses, and nothing else. Both refusals
   // below exist because the alternative is a chart that installs cleanly while omitting
   // part of what the document declared: a knowledge base, a managed guardrail or a gateway
@@ -808,7 +832,56 @@ function helmObstacles(plan: DeployPlan): HelmObstacle[] {
   for (const task of plan.tasks) {
     obstacles.push({ what: `"${task.id}" (a task, which the chart renders no job for)` });
   }
+  if (plan.archive?.managed === true) {
+    obstacles.push({ what: 'a managed trace archive bucket (the chart creates no bucket)' });
+  }
   return obstacles;
+}
+
+/**
+ * Why a managed trace archive cannot be emitted for this backend and cloud, or undefined.
+ *
+ * The archive is a provider resource: S3 on AWS and GCS on GCP are the two managed
+ * combinations this version can create and grant. The `helm` and `cdk` backends emit no
+ * bucket or prefix grant, and an edge workload takes no environment variables to receive
+ * the destination. The check is deliberately repeated against a saved plan when
+ * `plan`/`apply` run, because those commands trust the plan file rather than the spec.
+ */
+function managedArchiveProblem(
+  plan: { archive?: DeployPlan['archive']; services: readonly { target: string }[] },
+  cloud: Cloud,
+  iac: IacBackend | undefined,
+): { message: string; hint: string } | undefined {
+  const archive = plan.archive;
+  if (archive === undefined || !archive.managed) return undefined;
+  const backend = iac ?? 'tofu';
+  if (backend !== 'tofu') {
+    return {
+      message: `The trace archive is managed, but the "${backend}" backend emits no archive bucket or workload grant.`,
+      hint: 'Generate this environment with --iac tofu, or drop `observability.archive.managed` and supply the bucket or mounted directory yourself.',
+    };
+  }
+  if (archive.kind !== 's3' && archive.kind !== 'gcs') {
+    return {
+      message: `Managed trace archives are supported for s3 (AWS) and gcs (GCP) only, not "${archive.kind}" on ${cloud}.`,
+      hint: 'Use `kind: s3` with --cloud aws, `kind: gcs` with --cloud gcp, or drop `managed: true` and supply the destination yourself.',
+    };
+  }
+  const expected = archive.kind === 's3' ? 'aws' : 'gcp';
+  if (cloud !== expected) {
+    return {
+      message: `A managed ${archive.kind} trace archive needs ${expected}, which --cloud ${cloud} does not create.`,
+      hint: `Generate this environment with --cloud ${expected}, or use the object store this cloud provides (${cloud === 'gcp' ? 'gcs' : 's3'}).`,
+    };
+  }
+  if (plan.services.some((service) => service.target === 'edge')) {
+    return {
+      message:
+        'An edge deployment cannot receive a managed trace archive destination: Lambda@Edge takes no environment variables, so the destination and grant could not reach it.',
+      hint: 'Keep the archive workload off `edge`, or drop `observability.archive.managed` and ship traces from another deployment.',
+    };
+  }
+  return undefined;
 }
 
 /** The part of a saved task this check needs: whether it asks to be scheduled. */
@@ -883,6 +956,45 @@ function cdkObstacleDiagnostic(obstacles: readonly CdkObstacle[]): CliDiagnostic
     message: sentences.join(' '),
     hint: 'Use --iac tofu, which emits a module for every target, the managed runtime and a scheduler for a refresh, or retarget the service to a target with a construct (`serverless`, `container`, `batch` or `edge`).',
   });
+}
+
+/**
+ * The managed archive and service targets from the saved plan, or an empty shape when the
+ * file is missing or malformed (the caller has already refused a missing plan).
+ */
+function savedPlanManagedArchive(context: CliContext): {
+  archive?: DeployPlan['archive'];
+  services: { target: string }[];
+} {
+  try {
+    const parsed: unknown = JSON.parse(
+      readFileSync(join(context.cwd, ...INFRA_PLAN_PATH.split('/')), 'utf8'),
+    );
+    if (typeof parsed !== 'object' || parsed === null) return { services: [] };
+    const record = parsed as { archive?: unknown; services?: unknown };
+    const services = Array.isArray(record.services)
+      ? record.services
+          .filter(
+            (service): service is { target: string } =>
+              typeof service === 'object' &&
+              service !== null &&
+              typeof (service as { target?: unknown }).target === 'string',
+          )
+          .map((service) => ({ target: service.target }))
+      : [];
+    const archive =
+      typeof record.archive === 'object' &&
+      record.archive !== null &&
+      typeof (record.archive as { kind?: unknown }).kind === 'string' &&
+      typeof (record.archive as { uriEnv?: unknown }).uriEnv === 'string' &&
+      typeof (record.archive as { sampleRate?: unknown }).sampleRate === 'number' &&
+      typeof (record.archive as { managed?: unknown }).managed === 'boolean'
+        ? (record.archive as DeployPlan['archive'])
+        : undefined;
+    return { ...(archive === undefined ? {} : { archive }), services };
+  } catch {
+    return { services: [] };
+  }
 }
 
 /**
@@ -997,6 +1109,27 @@ function action(
         }),
       ],
     });
+  }
+
+  // `plan`, `apply` and `drift` read the saved plan rather than the spec, so the same
+  // archive/backend refusal `gen` applied has to be checked against that file too.
+  if (iac === 'cdk') {
+    const savedArchive = savedPlanManagedArchive(context);
+    const archiveProblem = managedArchiveProblem(savedArchive, cloud, iac);
+    if (archiveProblem !== undefined) {
+      return outcome({
+        command,
+        exitCode: EXIT_USAGE,
+        fields,
+        diagnostics: [
+          cliError({
+            code: CLI_DIAGNOSTIC_CODES.infraArchiveUnsupported,
+            message: archiveProblem.message,
+            hint: archiveProblem.hint,
+          }),
+        ],
+      });
+    }
   }
 
   // `plan`, `apply` and `drift` never read the spec, so the plan they are about to use is

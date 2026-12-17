@@ -37,6 +37,7 @@
 import type { DeployPlan } from '@aid-framework/ir';
 
 import { INFRA_GENERATED_DIR } from '../paths.js';
+import { ARCHIVE_VARIABLES, archiveGrant, archiveLocals } from './archive.js';
 import { GUARDRAIL_VARIABLES, guardrailLocals, guardrailResources } from './guardrails.js';
 import { hcl, type ModuleFile, moduleFiles, targets } from './hcl.js';
 import {
@@ -167,6 +168,7 @@ const VARIABLES_TF = hcl([
   '}',
   ...GUARDRAIL_VARIABLES,
   ...KNOWLEDGE_BASE_VARIABLES,
+  ...ARCHIVE_VARIABLES,
   '',
   'variable "tags" {',
   '  type    = map(string)',
@@ -231,6 +233,7 @@ const MAIN_TF = hcl([
   '        value = aws_bedrock_guardrail_version.managed[id].version',
   '      }] : [],',
   '      [for name, value in local.knowledge_base_env[id] : { name = name, value = value }],',
+  '      [for name, value in local.archive_env[id] : { name = name, value = value }],',
   '    )',
   '  }',
   '',
@@ -289,6 +292,7 @@ const MAIN_TF = hcl([
   '  }',
   ...guardrailLocals('batch'),
   ...knowledgeBaseLocals('batch'),
+  ...archiveLocals('batch'),
   '}',
   '',
   '# Batch itself needs a role to manage the compute environment, and ECS needs a second',
@@ -443,6 +447,7 @@ const MAIN_TF = hcl([
   '}',
   ...guardrailResources('aws_iam_role.task[0].id'),
   ...knowledgeBaseGrant('aws_iam_role.task[0].id'),
+  ...archiveGrant('aws_iam_role.task[0].id'),
   '',
   'resource "aws_batch_job_definition" "job" {',
   '  for_each = local.batch',

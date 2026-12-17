@@ -31,6 +31,8 @@ export interface EnvRootModules {
   readonly modelArmor?: boolean;
   /** Optional for the same reason: "no audit destination" unless a caller says so. */
   readonly audit?: boolean;
+  /** Optional for the same reason: "no managed trace archive" unless a caller says so. */
+  readonly archive?: boolean;
   /** Optional for the same reason: "no declared alarm policies" unless a caller says so. */
   readonly alerts?: boolean;
 }
@@ -99,6 +101,31 @@ const AUDIT_INPUTS = [
   '',
   'variable "audit_bucket_name" {',
   '  description = "Globally unique name for the audit archive. Required when the sink is s3 or gcs, ignored otherwise."',
+  '  type        = string',
+  '  default     = ""',
+  '}',
+];
+
+/**
+ * The managed trace archive inputs, declared only when the plan owns a managed bucket.
+ *
+ * Like the audit destination, the bucket name is an operator input rather than a derived
+ * one, because an object-store name is globally unique. Retention is carried in the
+ * plan-shaped `archive` object so the module can render the lifecycle rule.
+ */
+const ARCHIVE_INPUTS = [
+  '',
+  'variable "archive" {',
+  '  description = "The managed trace archive settings: kind, destination variable name and optional retention."',
+  '  type = object({',
+  '    kind           = string',
+  '    uri_env        = string',
+  '    retention_days = optional(number)',
+  '  })',
+  '}',
+  '',
+  'variable "archive_bucket_name" {',
+  '  description = "Globally unique name for the managed trace archive bucket. Required when archive.managed is true."',
   '  type        = string',
   '  default     = ""',
   '}',
@@ -434,11 +461,18 @@ function awsEnvRoot(modules: EnvRootModules): { variables: string; main: string 
   // A runtime may call Bedrock too, so the regional override is not tied to compute.
   const bedrock = secrets || runtime;
   const audit = modules.audit === true;
+  const archive = modules.archive === true;
   const alerts = modules.alerts === true;
   // An audit-only or alerts-only root still needs the tag map, because both modules tag
   // what they create.
   const any =
-    images || edge || modules.knowledgeBase === true || modules.gateway === true || audit || alerts;
+    images ||
+    edge ||
+    modules.knowledgeBase === true ||
+    modules.gateway === true ||
+    audit ||
+    archive ||
+    alerts;
 
   const variables = [
     ...PLAN_VARIABLES,
@@ -451,6 +485,7 @@ function awsEnvRoot(modules: EnvRootModules): { variables: string; main: string 
     ...(modules.batch === true ? BATCH_INPUTS : []),
     ...(edge ? EDGE_INPUTS : []),
     ...(audit ? AUDIT_INPUTS : []),
+    ...(archive ? ARCHIVE_INPUTS : []),
     ...(alerts ? ALERT_INPUTS : []),
     ...(any ? TAGS : []),
   ];
@@ -471,6 +506,26 @@ function awsEnvRoot(modules: EnvRootModules): { variables: string; main: string 
     );
     outputs.push(['output "audit_destination" {', '  value = module.audit.destination', '}']);
   }
+
+  // A managed trace archive is one bucket for the environment, separate from the audit
+  // sink. Every compute module receives the resolved destination object and injects it
+  // and its write-only prefix grant; a bring-your-own destination emits no module.
+  if (archive) {
+    calls.push(
+      moduleCall('archive', [
+        'project             = var.project',
+        'archive             = var.archive',
+        'archive_bucket_name = var.archive_bucket_name',
+        'tags                = var.tags',
+      ]),
+    );
+    outputs.push([
+      'output "archive_destination" {',
+      '  value = module.archive.archive.destination',
+      '}',
+    ]);
+  }
+  const archiveInput = archive ? ['archive = module.archive.archive'] : [];
 
   // Alarms are environment-wide: one policy per declared alert, watching the one namespace
   // the collector publishes into. Called once here so two compute modules cannot create
@@ -542,6 +597,7 @@ function awsEnvRoot(modules: EnvRootModules): { variables: string; main: string 
         'vpc_subnet_ids  = var.egress_declared_only ? var.private_subnet_ids : []',
         'egress_declared_only = var.egress_declared_only',
         'egress_private_cidrs = var.egress_private_cidrs',
+        ...archiveInput,
       ]),
     );
     outputs.push([
@@ -574,6 +630,7 @@ function awsEnvRoot(modules: EnvRootModules): { variables: string; main: string 
         'bedrock_region      = var.bedrock_region',
         `knowledge_bases     = ${knowledgeBases}`,
         'tags                = var.tags',
+        ...archiveInput,
       ]),
     );
     outputs.push(['output "container_endpoint" {', '  value = module.container.api_endpoint', '}']);
@@ -593,6 +650,7 @@ function awsEnvRoot(modules: EnvRootModules): { variables: string; main: string 
         `knowledge_bases = ${knowledgeBases}`,
         ...(modules.gateway === true ? ['gateways        = module.gateway.gateways'] : []),
         'tags            = var.tags',
+        ...archiveInput,
       ]),
     );
     outputs.push([
@@ -620,6 +678,7 @@ function awsEnvRoot(modules: EnvRootModules): { variables: string; main: string 
         `knowledge_bases    = ${knowledgeBases}`,
         'tasks              = var.tasks',
         'tags               = var.tags',
+        ...archiveInput,
       ]),
     );
     outputs.push(['output "batch_job_queue" {', '  value = module.batch.job_queue_arn', '}']);
@@ -679,11 +738,12 @@ function gcpEnvRoot(modules: EnvRootModules): { variables: string; main: string 
   const runtime = modules.agentRuntime === true;
   const armor = modules.modelArmor === true;
   const audit = modules.audit === true;
+  const archive = modules.archive === true;
   const alerts = modules.alerts === true;
   // A corpus-only root still needs the project, region, tags and provider, but no image
   // or secret inputs: nothing runs. `compute` keeps those tied to a module that reads them.
   const compute = run || job || runtime;
-  const any = compute || corpus || armor || audit || alerts;
+  const any = compute || corpus || armor || audit || archive || alerts;
 
   const variables = [
     ...PLAN_VARIABLES,
@@ -695,6 +755,7 @@ function gcpEnvRoot(modules: EnvRootModules): { variables: string; main: string 
     ...(job ? GCP_JOB_INPUTS : []),
     ...(run || job ? GCP_DELETION_PROTECTION : []),
     ...(audit ? AUDIT_INPUTS : []),
+    ...(archive ? ARCHIVE_INPUTS : []),
     ...(alerts ? ALERT_INPUTS : []),
     ...(any ? TAGS : []),
   ];
@@ -715,6 +776,25 @@ function gcpEnvRoot(modules: EnvRootModules): { variables: string; main: string 
     );
     outputs.push(['output "audit_destination" {', '  value = module.audit.destination', '}']);
   }
+
+  if (archive) {
+    calls.push(
+      moduleCall('archive', [
+        'project             = var.project',
+        'archive             = var.archive',
+        'archive_bucket_name = var.archive_bucket_name',
+        'project_id          = var.gcp_project',
+        'region              = var.region',
+        'tags                = var.tags',
+      ]),
+    );
+    outputs.push([
+      'output "archive_destination" {',
+      '  value = module.archive.archive.destination',
+      '}',
+    ]);
+  }
+  const archiveInput = archive ? ['archive = module.archive.archive'] : [];
 
   // Same reasoning as AWS: an alert is a property of the environment, not of whichever
   // compute module happens to be deployed, so the policy is created once here.
@@ -788,6 +868,7 @@ function gcpEnvRoot(modules: EnvRootModules): { variables: string; main: string 
         `knowledge_bases       = ${knowledgeBases}`,
         `model_armor_templates = ${armorTemplates}`,
         'tags                  = var.tags',
+        ...archiveInput,
       ]),
     );
     outputs.push(['output "cloudrun_urls" {', '  value = module.cloudrun.service_urls', '}']);
@@ -808,6 +889,7 @@ function gcpEnvRoot(modules: EnvRootModules): { variables: string; main: string 
         `model_armor_templates = ${armorTemplates}`,
         'tasks                 = var.tasks',
         'tags                  = var.tags',
+        ...archiveInput,
       ]),
     );
     outputs.push(['output "batch_jobs" {', '  value = module.cloudrunjob.job_ids', '}']);
@@ -826,6 +908,7 @@ function gcpEnvRoot(modules: EnvRootModules): { variables: string; main: string 
         'secret_ids            = var.secret_ids',
         `model_armor_templates = ${armorTemplates}`,
         'tags                  = var.tags',
+        ...archiveInput,
       ]),
     );
     outputs.push([
