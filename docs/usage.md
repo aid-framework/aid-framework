@@ -776,7 +776,8 @@ aid infra plan --cloud aws --iac tofu
 What comes out:
 
 - `infra/envs/<name>` for AWS, `infra/envs/gcp-<name>` for GCP, or `infra/cdk/<name>` when
-  `--iac cdk` names the CDK backend instead of OpenTofu.
+  `--iac cdk` names the CDK backend instead of OpenTofu. The OpenTofu root is scaffolded once;
+  edit it freely afterward, because later `aid infra gen` runs never overwrite it.
 - The cloud wiring for what the spec declared: Bedrock from the AWS module, Vertex AI from
   the GCP modules, and the managed runtime when `deployments[].runtime` names one.
 - `.github/workflows/infra-plan.yml` for every project, because it detects its own inputs

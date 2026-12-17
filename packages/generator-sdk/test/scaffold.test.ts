@@ -75,6 +75,13 @@ describe('the scaffold tier', () => {
     expect(ownerForPath('.github/CODEOWNERS')).toBeUndefined();
   });
 
+  it('owns an infrastructure env root scaffold, and nothing beside it', () => {
+    expect(isScaffoldPath('infra/envs/dev/main.tf')).toBe(true);
+    expect(ownerForPath('infra/envs/dev/variables.tf')).toBe('scaffold');
+    expect(isScaffoldPath('infra/envs/')).toBe(false);
+    expect(isScaffoldPath('infra/generated/deploy.plan.json')).toBe(false);
+  });
+
   it('does not let the scaffold tier shadow the two managed tiers', () => {
     const roots = { generatedDir: 'app/generated', businessDir: 'app/business' };
     expect(ownerForPath('app/generated/main.py', roots)).toBe('generated');

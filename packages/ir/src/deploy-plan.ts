@@ -110,7 +110,14 @@ export interface DeployEnvVar {
 }
 
 export interface DeployEndpoint {
-  /** Pipeline id that serves this route. */
+  /**
+   * Pipeline id that serves this route, or `agents` for the generated agent router.
+   *
+   * The generated `py-fastapi` agent router serves every agent under `/agents/`, so a
+   * project that declares an agent needs one catch-all route on the generated ingress.
+   * `/agents/*` is the ALB path-pattern spelling; the serverless emitters translate the
+   * same wildcard to API Gateway's `/{proxy+}` syntax.
+   */
   pipeline: string;
   method: string;
   path: string;
@@ -608,7 +615,14 @@ export function buildDeployPlan(ir: IR): DeployPlan {
   return plan;
 }
 
-/** Routes the app serves, taken from HTTP-triggered pipelines only. */
+/**
+ * Routes the app serves: HTTP-triggered pipelines, plus the generated agent router.
+ *
+ * Only `py-fastapi` publishes the `/agents/` routes today; the TypeScript target emits no
+ * agent routes, so a TypeScript-only project must not be given an ingress path that its
+ * app answers with 404. The agents are app-wide rather than per deployment, matching the
+ * generated router, so every deployment that serves the app receives the same routes.
+ */
 function httpEndpoints(ir: IR): DeployEndpoint[] {
   const endpoints: DeployEndpoint[] = [];
   for (const pipeline of ir.pipelines) {
@@ -618,6 +632,9 @@ function httpEndpoints(ir: IR): DeployEndpoint[] {
       method: pipeline.trigger.method,
       path: pipeline.trigger.path,
     });
+  }
+  if (ir.agents.length > 0 && ir.project.targets.includes('py-fastapi')) {
+    endpoints.push({ pipeline: 'agents', method: 'post', path: '/agents/*' });
   }
   return endpoints.sort(
     (left, right) => compare(left.path, right.path) || compare(left.method, right.method),

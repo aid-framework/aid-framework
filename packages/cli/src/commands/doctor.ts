@@ -345,6 +345,11 @@ function requiredRuntimeExtras(ir: IR): { extra: string; feature: string }[] {
   if (verifiesWithAid) {
     required.push({ extra: 'identity', feature: 'identity.verifiedBy: aid' });
   }
+  const postgresState =
+    ir.state?.kind === 'postgres' || ir.agents.some((agent) => agent.state?.kind === 'postgres');
+  if (postgresState) {
+    required.push({ extra: 'pgvector', feature: 'state.kind: postgres' });
+  }
   return required;
 }
 

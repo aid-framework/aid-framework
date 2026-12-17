@@ -148,13 +148,27 @@ describe('the emitted resume refusal', () => {
     expect(source).toContain('checkpoint.integrity.nonce if checkpoint.integrity else None,');
   });
 
-  it('emits no logger at all when no agent can pause', () => {
-    // `import logging` is part of the stdlib import block, so a route that needs no log
-    // must not drag it in: the block is sorted and hashed, and an unused import fails ruff.
+  it('keeps the refusal constant off a document with no resumable agent', () => {
+    // The logger is unconditional because every agent route logs a denied tool call; the
+    // checkpoint-specific vocabulary still belongs only to a document that can pause.
     const source = agentsSource({ pause: false });
 
     expect(source).not.toContain('RESUME_REFUSED');
-    expect(source).not.toContain('import logging');
-    expect(source).not.toContain('logging.getLogger');
+    expect(source).toContain('import logging');
+    expect(source).toContain('TOOL_REFUSED');
+  });
+
+  it('maps a denied tool grant to 403 and a guardrail block to 400 on every route', () => {
+    const source = agentsSource();
+
+    expect(source).toContain('from aid_runtime import');
+    expect(source).toContain('GuardrailBlockedError,');
+    expect(source).toContain('ToolPermissionError,');
+    expect(source).toContain('except GuardrailBlockedError as exc:');
+    expect(source).toContain('raise HTTPException(status_code=400, detail=str(exc)) from exc');
+    expect(source).toContain('except ToolPermissionError as exc:');
+    expect(source).toContain('raise HTTPException(status_code=403, detail=TOOL_REFUSED) from exc');
+    // One catch per route: run, hand-back resume, and stored-run resume.
+    expect(source.match(/except ToolPermissionError as exc:/g)).toHaveLength(3);
   });
 });

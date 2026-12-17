@@ -7,10 +7,19 @@ builds it over this app, and the routes that reach it.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
 from typing import Annotated, Any
 
-from aid_runtime import AgentRuntime, ModelGateway, Principal, RunResult, Tool
+from aid_runtime import (
+    AgentRuntime,
+    GuardrailBlockedError,
+    ModelGateway,
+    Principal,
+    RunResult,
+    Tool,
+    ToolPermissionError,
+)
 from aid_runtime.agents.ir import from_ir
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -145,6 +154,11 @@ def _response(result: RunResult) -> AgentRunResponse:
 
 agent_router = APIRouter()
 
+#: Refusals are logged here rather than returned.
+logger = logging.getLogger(__name__)
+
+TOOL_REFUSED = "the caller is not permitted to run this tool"
+
 #: The caller a generated route seeds: anonymous and unauthenticated on purpose, because
 #: this app declares no generated verifier.
 ANONYMOUS_PRINCIPAL = Principal.unauthenticated()
@@ -170,15 +184,23 @@ async def run_agent(
     principal: Annotated[Principal, Depends(current_principal)],
 ) -> AgentRunResponse:
     """Run one agent to a stop condition on one user message. The 404 is this app answering for its
-    own declarations rather than the runtime raising out of the request.
+    own declarations rather than the runtime raising out of the request. A guardrail block is a 400
+    and a denied tool grant is a 403; the same split the pipeline route makes between a refused
+    input and a failed downstream.
     """
 
     if agent_id not in AGENT_IDS:
         raise HTTPException(status_code=404, detail=f"unknown agent {agent_id!r}")
     runtime = build_runtime(gateway=deps.gateway, tools=deps.agent_tools)
-    result = await runtime.run(
-        agent_id, event.text, principal=principal, memory_key=event.memory_key
-    )
+    try:
+        result = await runtime.run(
+            agent_id, event.text, principal=principal, memory_key=event.memory_key
+        )
+    except GuardrailBlockedError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ToolPermissionError as exc:
+        logger.warning("refused a tool call: %s", exc.reason)
+        raise HTTPException(status_code=403, detail=TOOL_REFUSED) from exc
     return _response(result)
 
 

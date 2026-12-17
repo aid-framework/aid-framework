@@ -12,8 +12,8 @@
  *    apply are diagnostics with a non-zero exit, and in both the tool is never invoked.
  */
 
-import { existsSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -575,8 +575,10 @@ describe('infra gen', () => {
     expect(Object.keys(tfvars.services)).toEqual(['api']);
     expect(tfvars.services.api.target).toBe('container');
     expect(tfvars.services.api.streaming).toBe(true);
-    // The example's only HTTP pipeline: `answer_ticket` at post /tickets/answer.
+    // The example's HTTP pipeline plus the generated agent router, which the app serves
+    // under `/agents/` and the ALB matches with its wildcard path pattern.
     expect(tfvars.services.api.routes).toEqual([
+      { pipeline: 'agents', method: 'post', path: '/agents/*' },
       { pipeline: 'answer_ticket', method: 'post', path: '/tickets/answer' },
     ]);
     // The deployment's secret is declared; the model's key env may add to it, never
@@ -585,6 +587,72 @@ describe('infra gen', () => {
     // A container deployment names no pipeline: the key appears only when a job does.
     expect(tfvars.services.api.pipeline).toBeUndefined();
     expect(tfvars.project).toEqual({ name: 'support-copilot', namespace: 'aid.examples.support' });
+  });
+
+  it('scaffolds the OpenTofu env root once and leaves it editable', () => {
+    const made = scratch();
+    expect(aid(made, ['infra', 'gen']).code).toBe(0);
+
+    const root = 'infra/envs/dev';
+    expect(made.walk()).toContain(`${root}/variables.tf`);
+    expect(made.walk()).toContain(`${root}/main.tf`);
+    expect(made.read(`${root}/main.tf`)).toContain('module "container"');
+    expect(made.read(`${root}/variables.tf`)).toContain('variable "image_uris"');
+    expect(made.read(`${root}/variables.tf`)).toContain('variable "secret_arns"');
+    expect(made.read(`${GENERATED}/README.md`)).toContain('scaffolded once');
+
+    // A scaffold is created once and never recorded in the manifest: the operator owns
+    // the file from that moment, so an edit is not drift.
+    const manifest = JSON.parse(made.read(MANIFEST)) as { files: { path: string }[] };
+    expect(manifest.files.map((file) => file.path)).not.toContain(`${root}/main.tf`);
+    expect(manifest.files.map((file) => file.path)).not.toContain(`${root}/variables.tf`);
+
+    const edited = '# my environment wiring\n';
+    made.write(`${root}/main.tf`, edited);
+    expect(aid(made, ['infra', 'gen']).code).toBe(0);
+    expect(made.read(`${root}/main.tf`)).toBe(edited);
+    expect(aid(made, ['infra', 'gen', '--check']).code).toBe(0);
+
+    // Deleting it brings the scaffold back, which is the documented way to refresh a
+    // root after the plan starts targeting another module.
+    made.remove(`${root}/main.tf`);
+    expect(aid(made, ['infra', 'gen']).code).toBe(0);
+    expect(made.read(`${root}/main.tf`)).toContain('module "container"');
+  });
+
+  it('scaffolds the env root under the name --env names', () => {
+    const made = scratch();
+    expect(aid(made, ['infra', 'gen', '--env', 'staging']).code).toBe(0);
+    expect(made.walk()).toContain('infra/envs/staging/main.tf');
+    expect(made.walk()).toContain('infra/envs/staging/variables.tf');
+    expect(made.walk()).not.toContain('infra/envs/dev/main.tf');
+  });
+
+  it('scaffolds the GCP env root at infra/envs/gcp-<env>', () => {
+    const made = scratch();
+    expect(aid(made, ['infra', 'gen', '--cloud', 'gcp']).code).toBe(0);
+    expect(made.walk()).toContain('infra/envs/gcp-dev/main.tf');
+    expect(made.read('infra/envs/gcp-dev/main.tf')).toContain('provider "google"');
+    expect(made.walk()).not.toContain('infra/envs/dev/main.tf');
+  });
+
+  it('does not scaffold an env root for the CDK or Helm backends', () => {
+    const cdk = scratch();
+    expect(aid(cdk, ['infra', 'gen', '--iac', 'cdk']).code).toBe(0);
+    expect(cdk.walk().filter((path) => path.startsWith('infra/envs/'))).toEqual([]);
+
+    const helm = project(`specVersion: "0.36"
+project:
+  name: cluster
+  targets: [py-fastapi]
+deployments:
+  api:
+    target: kubernetes
+    secrets: []
+`);
+    created.push(helm);
+    expect(aid(helm, ['infra', 'gen', '--iac', 'helm']).code).toBe(0);
+    expect(helm.walk().filter((path) => path.startsWith('infra/envs/'))).toEqual([]);
   });
 
   it('wires a batch job to the module that runs it', () => {
@@ -1255,6 +1323,9 @@ describe('infra plan, apply and drift', () => {
   it('reports a missing env root instead of planning against nothing', () => {
     const made = scratch();
     expect(aid(made, ['infra', 'gen']).code).toBe(0);
+    // `gen` scaffolds the env root; remove it to simulate a tree that only has the
+    // generated modules, where the operator has not run `gen` or deleted the scaffold.
+    rmSync(join(made.root, 'infra', 'envs', 'dev'), { recursive: true, force: true });
     const spawn = recordingSpawn({ status: 0 });
     const run = aid(made, ['infra', 'plan', '--json'], spawn);
 

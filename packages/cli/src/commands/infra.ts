@@ -595,9 +595,14 @@ function generate(context: CliContext, options: InfraOptions, cloud: Cloud): Com
   const files: InfraFile[] = emitInfra(deployPlan, {
     cloud,
     iac: options.iac as IacBackend | undefined,
+    env: options.env ?? 'dev',
   });
   const plan: Plan = {
-    files: files.map((file) => ({ path: file.path, content: file.contents, owner: 'generated' })),
+    files: files.map((file) => ({
+      path: file.path,
+      content: file.contents,
+      owner: file.owner ?? 'generated',
+    })),
   };
 
   const sink = createNodeSink(context.cwd);
@@ -740,7 +745,7 @@ function backendFor(
     missingCode: CLI_DIAGNOSTIC_CODES.infraTofuMissing,
     failedCode: CLI_DIAGNOSTIC_CODES.infraTofuFailed,
     installHint: 'Install OpenTofu, or point AID_TOFU at a tofu binary.',
-    rootHint: `Create ${root} with your module wiring; the generated tfvars is consumed there, not written to.`,
+    rootHint: `Run \`aid infra gen\` to scaffold ${root}, or create it with your module wiring; the generated tfvars is consumed there, not written to.`,
     run: (stdio) => runTofu(context, action, env, cloud, stdio),
     classify: (status) => classifyTofu(action, status),
   };

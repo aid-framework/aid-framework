@@ -9,12 +9,13 @@
  * generated (or the reverse).
  *
  * `scaffold` is the third tier: generator-authored content that lives *outside* the
- * managed roots, which means the repository's own CI workflows and the dependency
- * manifest a project needs before it can be installed. It is written once and then
- * belongs to the developer, so it is never recorded in the manifest --
- * there is no hash to compare against, and claiming one would make every edit a drift
- * conflict. The allowlist exists so that "outside the managed roots" does not become
- * "anywhere": a generator may only reach paths it is explicitly permitted to own.
+ * managed roots, which means the repository's own CI workflows, the infrastructure env
+ * roots `aid infra gen` starts, and the dependency manifest a project needs before it
+ * can be installed. It is written once and then belongs to the developer, so it is never
+ * recorded in the manifest -- there is no hash to compare against, and claiming one
+ * would make every edit a drift conflict. The allowlist exists so that "outside the
+ * managed roots" does not become "anywhere": a generator may only reach paths it is
+ * explicitly permitted to own.
  */
 
 export type FileOwner = 'generated' | 'business' | 'scaffold';
@@ -23,7 +24,7 @@ export type FileOwner = 'generated' | 'business' | 'scaffold';
  * The only path prefixes a generator may scaffold. A prefix, not a glob, so the check
  * stays a string comparison and a generator cannot smuggle a nested escape past it.
  */
-export const SCAFFOLD_PREFIXES = ['.github/workflows/'] as const;
+export const SCAFFOLD_PREFIXES = ['.github/workflows/', 'infra/envs/'] as const;
 
 /**
  * The individual files a generator may scaffold, matched whole.

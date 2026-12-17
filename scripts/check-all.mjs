@@ -282,6 +282,10 @@ export const UNCOVERED_JOBS = new Map([
     'skill-scan',
     'runs NVIDIA SkillSpector at a pinned external checkout, which needs the workflow checkout, Python and network access rather than a local repository step',
   ],
+  [
+    'e2e-aws',
+    'runs in the separate `.github/workflows/e2e-aws.yml` workflow with Docker, OpenTofu and network pulls for the Floci, Postgres and base images; run that workflow via `workflow_dispatch` or reproduce its steps locally where those tools are available',
+  ],
 ]);
 
 /**

@@ -1,0 +1,280 @@
+# End-to-end cloud test: builds each shipped template as a real project would in CI,
+# packages the generated app into its own Docker image, starts an emulated AWS control
+# plane (Floci, with the official Postgres container for durable state and a local
+# OpenAI/OIDC sidecar), runs OpenTofu plan and apply through `aid infra`, then verifies
+# the deployed app through the generated load balancer.
+#
+# Nothing generated is committed to the repository: every run starts from `aid init
+# --template` in the runner's temporary directory. The job is advisory for a merge, like
+# the `e2e` job in ci.yml.
+name: E2E AWS
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-aws-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e-aws:
+    name: e2e-aws (${{ matrix.scenario }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scenario: standard
+            template: standard
+            deployment_id: api
+            service_id: api
+            has_database: "false"
+            internal: "false"
+            internal_allow_from: ""
+            egress_declared_only: "false"
+            secret_names: "OPENAI_API_KEY"
+            api_port: "14566"
+            alb_port: "18080"
+            mock_port: "18443"
+            vpc_cidr: "10.21.0.0/16"
+          - scenario: enterprise
+            template: enterprise
+            deployment_id: prod
+            service_id: prod
+            has_database: "true"
+            internal: "true"
+            internal_allow_from: "10.0.0.0/8"
+            egress_declared_only: "true"
+            secret_names: "AID_CHECKPOINT_KEY DATABASE_URL OPENAI_API_KEY"
+            api_port: "24566"
+            alb_port: "28080"
+            mock_port: "28443"
+            vpc_cidr: "10.22.0.0/16"
+    env:
+      AID_E2E_WORKDIR: /tmp/aid-e2e-${{ matrix.scenario }}
+      PROJECT_DIR: /tmp/aid-e2e-${{ matrix.scenario }}/project
+      MOCK_CONTEXT_DIR: /tmp/aid-e2e-${{ matrix.scenario }}/mock
+      SCENARIO: ${{ matrix.scenario }}
+      TEMPLATE: ${{ matrix.template }}
+      DEPLOYMENT_ID: ${{ matrix.deployment_id }}
+      SERVICE_ID: ${{ matrix.service_id }}
+      HAS_DATABASE: ${{ matrix.has_database }}
+      INTERNAL: ${{ matrix.internal }}
+      INTERNAL_ALLOW_FROM: ${{ matrix.internal_allow_from }}
+      EGRESS_DECLARED_ONLY: ${{ matrix.egress_declared_only }}
+      SECRET_NAMES: ${{ matrix.secret_names }}
+      API_PORT: ${{ matrix.api_port }}
+      ALB_PORT: ${{ matrix.alb_port }}
+      MOCK_PORT: ${{ matrix.mock_port }}
+      VPC_CIDR: ${{ matrix.vpc_cidr }}
+      IMAGE_TAG: "aid-e2e-${{ matrix.scenario }}:local"
+      MOCK_TAG: "aid-e2e-mock-${{ matrix.scenario }}:local"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up cloud E2E environment
+        uses: ./.github/actions/setup-cloud-e2e
+
+      # Throwaway TLS certificates, OIDC signing keys, mock provider context and random
+      # test secret values. Everything lives under AID_E2E_WORKDIR and is removed by the
+      # teardown step; nothing is printed.
+      - name: Prepare test certificates, OIDC keys, mock context and secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p \
+            "${AID_E2E_WORKDIR}/certs" \
+            "${AID_E2E_WORKDIR}/keys" \
+            "${AID_E2E_WORKDIR}/secrets" \
+            "${MOCK_CONTEXT_DIR}"
+          cat > "${AID_E2E_WORKDIR}/certs/tls.ext" <<'EOF'
+          basicConstraints=CA:FALSE
+          keyUsage=critical,digitalSignature,keyEncipherment
+          extendedKeyUsage=serverAuth
+          subjectAltName=DNS:api.openai.com,DNS:login.example.com,DNS:localhost,IP:127.0.0.1
+          EOF
+          openssl req -x509 -newkey rsa:3072 -nodes \
+            -keyout "${AID_E2E_WORKDIR}/certs/ca.key" \
+            -out "${AID_E2E_WORKDIR}/certs/ca.crt" \
+            -days 2 -sha256 -subj '/CN=AID E2E Test CA' \
+            -addext 'basicConstraints=critical,CA:TRUE' \
+            -addext 'keyUsage=critical,keyCertSign,cRLSign'
+          openssl req -newkey rsa:3072 -nodes \
+            -keyout "${AID_E2E_WORKDIR}/certs/tls.key" \
+            -out "${AID_E2E_WORKDIR}/certs/tls.csr" \
+            -subj '/CN=api.openai.com'
+          openssl x509 -req \
+            -in "${AID_E2E_WORKDIR}/certs/tls.csr" \
+            -CA "${AID_E2E_WORKDIR}/certs/ca.crt" \
+            -CAkey "${AID_E2E_WORKDIR}/certs/ca.key" \
+            -CAcreateserial \
+            -out "${AID_E2E_WORKDIR}/certs/tls.crt" \
+            -days 2 -sha256 \
+            -extfile "${AID_E2E_WORKDIR}/certs/tls.ext"
+          cp e2e/mock/Dockerfile e2e/mock/server.mjs "${MOCK_CONTEXT_DIR}/"
+          cp "${AID_E2E_WORKDIR}/certs/tls.crt" "${AID_E2E_WORKDIR}/certs/tls.key" "${MOCK_CONTEXT_DIR}/"
+          node e2e/make-oidc-keys.mjs "${AID_E2E_WORKDIR}/keys" "${MOCK_CONTEXT_DIR}/jwks.json"
+          printf '%s' "$(openssl rand -hex 12)" > "${AID_E2E_WORKDIR}/secrets/OPENAI_API_KEY"
+          if [ "${HAS_DATABASE}" = "true" ]; then
+            printf '%s' "$(openssl rand -hex 16)" > "${AID_E2E_WORKDIR}/secrets/AID_CHECKPOINT_KEY"
+            printf '%s' 'postgresql://aid:aid@postgres:5432/aid' > "${AID_E2E_WORKDIR}/secrets/DATABASE_URL"
+          fi
+          chmod 600 "${AID_E2E_WORKDIR}/secrets/"* "${AID_E2E_WORKDIR}/keys/"*
+
+      # A new project's generation flow: `aid init --template`, the spec change an app
+      # owns (the test CA path), `aid gen`, the scenario's user-owned overlay,
+      # `aid gen --check` to prove the generated tier is current, and `aid infra gen` to
+      # emit the AWS OpenTofu modules and scaffold `infra/envs/dev`.
+      - name: Generate the app and OpenTofu stack from the template
+        shell: bash
+        run: |
+          set -euo pipefail
+          node packages/cli/dist/cli.js init "${PROJECT_DIR}" \
+            --template "${TEMPLATE}" --target py-fastapi --gen --json
+          node e2e/patch-spec.mjs "${PROJECT_DIR}/app/app.spec.yaml" "${DEPLOYMENT_ID}"
+          ( cd "${PROJECT_DIR}" && node "${GITHUB_WORKSPACE}/packages/cli/dist/cli.js" gen --json )
+          cp -R "e2e/scenarios/${SCENARIO}/overlay/." "${PROJECT_DIR}/"
+          cp "${AID_E2E_WORKDIR}/certs/ca.crt" "${PROJECT_DIR}/app/e2e-ca.pem"
+          ( cd "${PROJECT_DIR}" && node "${GITHUB_WORKSPACE}/packages/cli/dist/cli.js" gen --check --json )
+          ( cd "${PROJECT_DIR}" && node "${GITHUB_WORKSPACE}/packages/cli/dist/cli.js" infra gen --cloud aws --iac tofu --json )
+
+      # The generated project's scaffold-owned pyproject.toml asks for this checkout's
+      # runtime version, which may not be published yet for a stamped pull request. Build
+      # that runtime wheel from the checkout and point the scaffold dependency at it; the
+      # generated tier was already proven by `aid gen --check`.
+      - name: Build the local Python runtime wheel for the generated app
+        shell: bash
+        run: |
+          set -euo pipefail
+          WHEELS="${AID_E2E_WORKDIR}/wheels"
+          mkdir -p "${WHEELS}"
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}/runtimes/python:/src:ro" \
+            -v "${WHEELS}:/wheels" \
+            python:3.11-slim sh -c 'cp -R /src /tmp/runtime && pip wheel --no-deps --wheel-dir /wheels /tmp/runtime'
+          WHEEL="$(find "${WHEELS}" -maxdepth 1 -name 'aid_runtime_python-*.whl' -print -quit)"
+          if [ -z "${WHEEL}" ]; then
+            echo "runtime wheel was not built" >&2
+            exit 1
+          fi
+          WHEEL_NAME="$(basename "${WHEEL}")"
+          cp "${WHEEL}" "${PROJECT_DIR}/app/${WHEEL_NAME}"
+          sed -i -E \
+            "s|\"aid-runtime-python(\[[^]]*\])?[^\"]*\"|\"aid-runtime-python\1 @ file:///srv/app/${WHEEL_NAME}\"|" \
+            "${PROJECT_DIR}/pyproject.toml"
+          grep -q 'file:///srv/app/' "${PROJECT_DIR}/pyproject.toml"
+
+      - name: Build the generated application Docker image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build \
+            -f "${PROJECT_DIR}/app/generated/Dockerfile" \
+            -t "${IMAGE_TAG}" \
+            "${PROJECT_DIR}"
+
+      - name: Start the mock cloud (Floci, Postgres, mock provider)
+        id: mock_cloud
+        uses: ./.github/actions/start-aws-mock-cloud
+        with:
+          scenario: ${{ matrix.scenario }}
+          workdir: /tmp/aid-e2e-${{ matrix.scenario }}
+          mock-context: /tmp/aid-e2e-${{ matrix.scenario }}/mock
+          mock-tag: "aid-e2e-mock-${{ matrix.scenario }}:local"
+          has-database: ${{ matrix.has_database }}
+          mock-port: ${{ matrix.mock_port }}
+          api-port: ${{ matrix.api_port }}
+          alb-port: ${{ matrix.alb_port }}
+
+      # Creates the template's secrets in Floci's Secrets Manager (each 0600 file streamed
+      # on stdin) and writes only the operator inputs (image URI, secret ARNs, network
+      # flags) into the env root `aid infra gen` scaffolded, as e2e.auto.tfvars.json.
+      - name: Create test secrets in Floci and write deployment inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARNS_FILE="${AID_E2E_WORKDIR}/secret-arns.json"
+          read -r -a names <<< "${SECRET_NAMES}"
+          for name in "${names[@]}"; do
+            node e2e/create-secrets.mjs "${SCENARIO}" "${ARNS_FILE}" "${name}" \
+              < "${AID_E2E_WORKDIR}/secrets/${name}"
+          done
+          NETWORK_SUBNET="$(cat "${AID_E2E_WORKDIR}/network-subnet")"
+          extra=""
+          if [ "${INTERNAL}" = "true" ]; then
+            extra="$(printf ',\n  "internal": true,\n  "internal_allow_from": ["%s"]' "${INTERNAL_ALLOW_FROM}")"
+          fi
+          if [ "${EGRESS_DECLARED_ONLY}" = "true" ]; then
+            extra+="$(printf ',\n  "egress_declared_only": true,\n  "egress_private_cidrs": ["%s"]' "${NETWORK_SUBNET}")"
+          fi
+          printf '{\n  "image_uris": { "%s": "%s" },\n  "secret_arns": %s,\n  "vpc_cidr": "%s",\n  "health_check_path": "/healthz",\n  "log_retention_days": 30%s\n}\n' \
+            "${SERVICE_ID}" "${IMAGE_TAG}" "$(cat "${ARNS_FILE}")" "${VPC_CIDR}" "${extra}" \
+            > "${PROJECT_DIR}/infra/envs/dev/e2e.auto.tfvars.json"
+          echo "Created ${#names[@]} secret(s) in Floci and wrote e2e.auto.tfvars.json"
+
+      - name: Initialize OpenTofu
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "${PROJECT_DIR}"
+          tofu -chdir=infra/envs/dev init -input=false -no-color
+
+      - name: Plan infrastructure with OpenTofu
+        shell: bash
+        run: |
+          set -euo pipefail
+          export AWS_ENDPOINT_URL="http://127.0.0.1:${API_PORT}"
+          export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1
+          export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test
+          export AWS_EC2_METADATA_DISABLED=true AID_TOFU=tofu
+          cd "${PROJECT_DIR}"
+          node "${GITHUB_WORKSPACE}/packages/cli/dist/cli.js" infra plan --env dev
+
+      # Applying the generated stack provisions the VPC, ALB, ECS cluster, task
+      # definition and ECS service; the ECS service starts the image built above. The
+      # verification step waits for that deployment to become healthy and exercises it
+      # through the generated ALB.
+      - name: Apply infrastructure with OpenTofu
+        shell: bash
+        run: |
+          set -euo pipefail
+          export AWS_ENDPOINT_URL="http://127.0.0.1:${API_PORT}"
+          export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1
+          export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test
+          export AWS_EC2_METADATA_DISABLED=true AID_TOFU=tofu
+          cd "${PROJECT_DIR}"
+          node "${GITHUB_WORKSPACE}/packages/cli/dist/cli.js" infra apply --env dev
+
+      - name: Wait for the application deployment and run end-to-end tests
+        run: node e2e/verify.mjs --scenario "${SCENARIO}"
+
+      - name: Collect emulator logs on failure
+        if: failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          for role in floci mock postgres; do
+            container="aid-e2e-${SCENARIO}-${role}"
+            if docker inspect "${container}" >/dev/null 2>&1; then
+              echo "--- ${role} container logs (tail) ---"
+              docker logs --tail 120 "${container}" 2>&1 || true
+            fi
+          done
+
+      - name: Tear down the mock cloud
+        if: always()
+        uses: ./.github/actions/stop-aws-mock-cloud
+        with:
+          scenario: ${{ matrix.scenario }}
+          workdir: /tmp/aid-e2e-${{ matrix.scenario }}
+          image-tag: "aid-e2e-${{ matrix.scenario }}:local"
+          mock-tag: "aid-e2e-mock-${{ matrix.scenario }}:local"

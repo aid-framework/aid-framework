@@ -579,7 +579,7 @@ const RESUME_REFUSED = `RESUME_REFUSED = ${pythonString(
 )}`;
 
 const LOGGER = [
-  '#: Refusals are logged here rather than returned: see `RESUME_REFUSED`.',
+  '#: Refusals are logged here rather than returned.',
   'logger = logging.getLogger(__name__)',
 ].join('\n');
 
@@ -615,6 +615,14 @@ const PRINCIPAL = [
  */
 const TOKEN_REFUSED = `TOKEN_REFUSED = ${pythonString(
   'the bearer token was refused; the operator log records why',
+)}`;
+
+/**
+ * The one sentence a caller denied a tool sees. The policy that denied them is in the
+ * operator log; the HTTP response says only that the call is not permitted.
+ */
+const TOOL_REFUSED = `TOOL_REFUSED = ${pythonString(
+  'the caller is not permitted to run this tool',
 )}`;
 
 /**
@@ -675,7 +683,7 @@ function principalBlock(identity: DeploymentIdentityShape | undefined): string {
     verifier(identity),
     '',
     '',
-    'def current_principal(',
+    'async def current_principal(',
     `${INDENT}authorization: Annotated[str | None, Header()] = None,`,
     ') -> Principal:',
     pythonDoc(
@@ -688,7 +696,7 @@ function principalBlock(identity: DeploymentIdentityShape | undefined): string {
       INDENT,
     ),
     `${INDENT}try:`,
-    `${INDENT}${INDENT}return JWKS_VERIFIER.principal_from_authorization(authorization)`,
+    `${INDENT}${INDENT}return await JWKS_VERIFIER.principal_from_authorization(authorization)`,
     `${INDENT}except TokenRefusedError as refusal:`,
     `${INDENT}${INDENT}logger.warning("refused a bearer token: %s", refusal.reason)`,
     `${INDENT}${INDENT}raise HTTPException(`,
@@ -709,15 +717,23 @@ const RUN_ROUTE = [
   ') -> AgentRunResponse:',
   pythonDoc(
     'Run one agent to a stop condition on one user message. The 404 is this app answering ' +
-      'for its own declarations rather than the runtime raising out of the request.',
+      'for its own declarations rather than the runtime raising out of the request. A ' +
+      'guardrail block is a 400 and a denied tool grant is a 403; the same split the ' +
+      'pipeline route makes between a refused input and a failed downstream.',
     INDENT,
   ),
   `${INDENT}if agent_id not in AGENT_IDS:`,
   `${INDENT}${INDENT}raise HTTPException(status_code=404, detail=f"unknown agent {agent_id!r}")`,
   `${INDENT}runtime = build_runtime(gateway=deps.gateway, tools=deps.agent_tools)`,
-  `${INDENT}result = await runtime.run(`,
-  `${INDENT}${INDENT}agent_id, event.text, principal=principal, memory_key=event.memory_key`,
-  `${INDENT})`,
+  `${INDENT}try:`,
+  `${INDENT}${INDENT}result = await runtime.run(`,
+  `${INDENT}${INDENT}${INDENT}agent_id, event.text, principal=principal, memory_key=event.memory_key`,
+  `${INDENT}${INDENT})`,
+  `${INDENT}except GuardrailBlockedError as exc:`,
+  `${INDENT}${INDENT}raise HTTPException(status_code=400, detail=str(exc)) from exc`,
+  `${INDENT}except ToolPermissionError as exc:`,
+  `${INDENT}${INDENT}logger.warning("refused a tool call: %s", exc.reason)`,
+  `${INDENT}${INDENT}raise HTTPException(status_code=403, detail=TOOL_REFUSED) from exc`,
   `${INDENT}return _response(result)`,
 ].join('\n');
 
@@ -754,6 +770,11 @@ const RESUME_ROUTE = [
   `${INDENT}${INDENT}${INDENT}refusal.reason,`,
   `${INDENT}${INDENT})`,
   `${INDENT}${INDENT}raise HTTPException(status_code=403, detail=RESUME_REFUSED) from refusal`,
+  `${INDENT}except GuardrailBlockedError as exc:`,
+  `${INDENT}${INDENT}raise HTTPException(status_code=400, detail=str(exc)) from exc`,
+  `${INDENT}except ToolPermissionError as exc:`,
+  `${INDENT}${INDENT}logger.warning("refused a tool call: %s", exc.reason)`,
+  `${INDENT}${INDENT}raise HTTPException(status_code=403, detail=TOOL_REFUSED) from exc`,
   `${INDENT}return _response(result)`,
 ].join('\n');
 
@@ -803,6 +824,11 @@ function resumeStoredRoute(): string {
     `${INDENT}except CheckpointRefusalError as refusal:`,
     `${INDENT}${INDENT}logger.warning("refused a resume of run %s: %s", run_id, refusal.reason)`,
     `${INDENT}${INDENT}raise HTTPException(status_code=403, detail=RESUME_REFUSED) from refusal`,
+    `${INDENT}except GuardrailBlockedError as exc:`,
+    `${INDENT}${INDENT}raise HTTPException(status_code=400, detail=str(exc)) from exc`,
+    `${INDENT}except ToolPermissionError as exc:`,
+    `${INDENT}${INDENT}logger.warning("refused a tool call: %s", exc.reason)`,
+    `${INDENT}${INDENT}raise HTTPException(status_code=403, detail=TOOL_REFUSED) from exc`,
     `${INDENT}return _response(result)`,
   ].join('\n');
 }
@@ -846,7 +872,7 @@ export function emitAgents(ir: IR): EmittedFile {
       ),
       importBlock([
         [
-          ...(resume || verifying !== undefined ? ['import logging'] : []),
+          'import logging',
           'from collections.abc import Iterable',
           'from typing import Annotated, Any',
         ],
@@ -854,6 +880,7 @@ export function emitAgents(ir: IR): EmittedFile {
           importFrom('aid_runtime', [
             ...(resume ? ['AgentCheckpoint', 'CheckpointRefusalError', 'CheckpointSigner'] : []),
             'AgentRuntime',
+            'GuardrailBlockedError',
             ...(resume ? ['HumanDecision'] : []),
             'ModelGateway',
             ...(resume ? ['NonceStore'] : []),
@@ -861,6 +888,7 @@ export function emitAgents(ir: IR): EmittedFile {
             'RunResult',
             ...(durable ? ['RunStore'] : []),
             'Tool',
+            'ToolPermissionError',
             ...(resume ? ['nonce_store_from_env'] : []),
             ...(durable ? ['run_store_from_env'] : []),
             ...(resume ? ['signer_from_env'] : []),
@@ -897,8 +925,9 @@ export function emitAgents(ir: IR): EmittedFile {
       buildRuntime(resume, durable),
       toResponse(durable),
       ROUTER,
-      ...(resume || verifying !== undefined ? [LOGGER] : []),
+      LOGGER,
       ...(resume ? [RESUME_REFUSED] : []),
+      TOOL_REFUSED,
       principalBlock(verifying),
       RUN_ROUTE,
       ...(resume ? [RESUME_ROUTE] : []),
