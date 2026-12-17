@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aid-runtime-python"
-version = "0.1.227"
+version = "0.1.228"
 description = "The AID Framework Python runtime: model gateway with pinning and cost budgets, prompt registry, tool executor, OTel GenAI tracing, plain-async pipeline, and an eval harness that gates on statistical regression against a stored baseline."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -78,6 +78,7 @@ dev = [
   "pyjwt[crypto]>=2.8,<3",
   "pytest>=8,<10",
   "pytest-asyncio>=0.24,<2",
+  "pytest-cov>=5,<8",
   "ruff>=0.6,<1",
 ]
 
@@ -98,6 +99,13 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra --strict-markers --strict-config"
 filterwarnings = ["error"]
+
+# CI uploads this report to GitHub Code Quality. `relative_files` keeps the Cobertura
+# filenames repo-relative (`runtimes/python/src/...`), so they map to the diff; `omit`
+# keeps the tests themselves out of the measured source set.
+[tool.coverage.run]
+relative_files = true
+omit = ["**/tests/**"]
 
 [tool.ruff]
 line-length = 100

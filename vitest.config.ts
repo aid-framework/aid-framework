@@ -38,7 +38,8 @@ export default defineConfig({
     retry: 0,
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'lcov'],
+      // Cobertura is the report format GitHub Code Quality ingests in CI.
+      reporter: ['text', 'lcov', 'cobertura'],
       // Floors set just below the measured PR 1 level (71/57/80/72).
       thresholds: {
         statements: 70,
