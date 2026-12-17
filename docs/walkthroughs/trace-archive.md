@@ -108,7 +108,7 @@ when it starts.
   "redaction": ["email"],
   "truncated": false,
   "sample_rate": 0.25,
-  "aid_version": "0.1.224"
+  "aid_version": "0.1.225"
 }
 ```
 
@@ -262,6 +262,46 @@ aid trace export \
 Every exported case is tagged `unreviewed`; the existing curation and `gate.ci` refusal still apply,
 so a nightly workflow can capture a sample artifact but only human curation can turn it into a
 versioned dataset a CI gate accepts.
+
+## Scheduled collection recipe
+
+Both generators scaffold `.github/workflows/trace-collection.yml` when the spec declares an archive
+and `observability.content: redacted` (a metadata-only archive has no payloads to export). It is
+created once and then yours, like the other scaffold workflows, and it is a recipe rather than a
+promotion pipeline: it runs weekly and on manual dispatch, pulls a bounded window with
+`aid trace pull`, samples it with `aid trace export --sample` into an unreviewed dataset, uploads
+that file with `actions/upload-artifact` (14-day retention), and stops. It never commits, pushes,
+opens a pull request, merges, promotes or applies anything, and it requests `contents: read` only
+plus `id-token: write` when a cloud OIDC login is needed. Every case stays tagged `unreviewed`;
+curating a downloaded artifact and wiring it into a `gate.ci` eval remains the only path to a
+versioned dataset gate.
+
+Inputs and defaults: `dataset` (`trace_review`), `sample` (`0.25`), `limit` (`200` cases),
+`segments` (`50` segments) and `since_days` (`7`). The dataset name is restricted to letters,
+digits, dots, underscores and hyphens before it becomes a path segment. A window that matches no
+segments posts a notice and uploads nothing; an export that encounters a truncated case refuses
+until you raise `contentMaxChars` or re-run it with `--allow-truncated`.
+
+The job targets the `trace-collection` GitHub environment, so operators create that environment
+(optionally with required reviewers) and set variables there or at repository level. It reads the
+destination from the declared `uriEnv` variable (`vars.<uriEnv>`), never from a credential
+embedded in the workflow, and fails fast with a warning per missing variable. Cloud archives
+authenticate through the official OIDC actions and no long-lived keys:
+
+| Kind | Variables | OIDC action |
+| --- | --- | --- |
+| `filesystem` | `<uriEnv>` (an existing mounted directory on the runner), `AID_TRACE_RUNNER` (runner label; defaults to `ubuntu-latest`) | none |
+| `s3` | `<uriEnv>`, `AID_TRACE_AWS_ROLE_ARN`, `AID_TRACE_AWS_REGION` | `aws-actions/configure-aws-credentials` |
+| `gcs` | `<uriEnv>`, `AID_TRACE_GCP_WORKLOAD_IDENTITY_PROVIDER`, `AID_TRACE_GCP_SERVICE_ACCOUNT` | `google-github-actions/auth` |
+| `azure-blob` | `<uriEnv>`, `AID_TRACE_AZURE_CLIENT_ID`, `AID_TRACE_AZURE_TENANT_ID`, `AID_TRACE_AZURE_SUBSCRIPTION_ID` | `azure/login` |
+
+For `filesystem`, point `AID_TRACE_RUNNER` at a self-hosted runner that has the archive share
+mounted at the path in `<uriEnv>`; a GitHub-hosted runner has no access to your file share. The
+workflow installs the CLI plus the matching `@aid-framework/trace-provider-*` package and optional
+cloud SDK, so the base CLI still ships no cloud dependencies. The collection identity needs
+list/read access on the archive prefix; that is deliberately separate from the workload's
+write-only grant, including for a managed bucket. Editing the scaffolded workflow is expected for a
+different schedule, runner or artifact retention; `aid gen` will not overwrite it.
 
 ## Redaction boundary, stated plainly
 

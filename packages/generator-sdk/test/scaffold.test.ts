@@ -37,7 +37,9 @@ import {
   scaffoldEvals,
   scaffoldInfraPlan,
   scaffoldRelease,
+  scaffoldTraceCollection,
   TOFU_VERSION,
+  TRACE_COLLECTION_WORKFLOW_PATH,
 } from '../src/index.js';
 
 const PROVENANCE: AidManifestProvenance = {
@@ -530,6 +532,168 @@ describe('scaffoldRelease', () => {
         '0.1',
       ),
     ).toThrow(/needs `roleArn`; aws\.ecr authenticates per account/);
+  });
+});
+
+describe('scaffoldTraceCollection', () => {
+  const BASE = {
+    target: 'py-fastapi',
+    specPath: 'app/app.spec.yaml',
+    archiveKind: 'filesystem' as const,
+    uriEnv: 'AID_TRACE_ARCHIVE_URI',
+  };
+  const file = scaffoldTraceCollection(BASE, '0.1');
+
+  it('emits the recipe at the path the scaffold tier owns', () => {
+    expect(file.path).toBe(TRACE_COLLECTION_WORKFLOW_PATH);
+    expect(file.owner).toBe('scaffold');
+    expect(ownerForPath(file.path)).toBe('scaffold');
+  });
+
+  it('pulls a bounded window on a weekly schedule or manual dispatch', () => {
+    expect(file.content).toContain('workflow_dispatch:');
+    expect(file.content).toContain('schedule:');
+    expect(file.content).toContain("cron: '0 7 * * 1'");
+    expect(file.content).toContain("${{ inputs.dataset || 'trace_review' }}");
+    expect(file.content).toContain("${{ inputs.sample || '0.25' }}");
+    expect(file.content).toContain("${{ inputs.limit || '200' }}");
+    expect(file.content).toContain("${{ inputs.segments || '50' }}");
+    expect(file.content).toContain("${{ inputs.since_days || '7' }}");
+    expect(file.content).toContain('Number(process.env.SINCE_DAYS) * 86400000');
+    expect(file.content).toContain(
+      'aid trace pull --from "$AID_TRACE_SOURCE" --to .aid-traces/pulled --since "$SINCE" --limit "$SEGMENTS" --verify',
+    );
+    expect(file.content).toContain(
+      "if find .aid-traces/pulled -maxdepth 1 -name '*.manifest.json'",
+    );
+    expect(file.content).toContain('has_segments=false');
+    expect(file.content).toContain('No archive segments matched the window');
+  });
+
+  it('uploads only an unreviewed review artifact and never promotes or merges', () => {
+    expect(file.content).toContain("if: steps.pull.outputs.has_segments == 'true'");
+    expect(file.content).toContain(
+      'aid trace export --dataset "$DATASET" --from .aid-traces/pulled --spec "app/app.spec.yaml" --since "$SINCE" --sample "$SAMPLE" --seed "$SEED" --limit "$LIMIT" --out ".aid-traces/review/$DATASET.json"',
+    );
+    expect(file.content).toContain('uses: actions/upload-artifact@');
+    expect(file.content).toContain('path: .aid-traces/review/*.json');
+    expect(file.content).toContain('if-no-files-found: error');
+    expect(file.content).toContain('retention-days: 14');
+    expect(file.content).toContain(
+      'human curation is the only path to a versioned gate.ci dataset',
+    );
+    expect(file.content).toContain('Only a person can curate it into a versioned gate.ci dataset');
+    expect(file.content).not.toContain('contents: write');
+    expect(file.content).not.toContain('secrets.');
+    expect(file.content).not.toMatch(
+      /\bgit commit\b|\bgit push\b|\bgh pr create\b|\bgh pr merge\b/,
+    );
+    expect(file.content).not.toContain('pull_request:');
+    expect(file.content).not.toContain('aid infra apply');
+    // The dataset name becomes a path segment, so the recipe rejects separators first.
+    expect(file.content).toContain("''|*[!A-Za-z0-9._-]*)");
+  });
+
+  it('requires operator configuration through the trace-collection environment', () => {
+    expect(file.content).toContain('environment: trace-collection');
+    expect(file.content).toContain('AID_TRACE_SOURCE: ${{ vars.AID_TRACE_ARCHIVE_URI }}');
+    expect(file.content).toContain('::warning::AID_TRACE_ARCHIVE_URI is not set');
+    expect(file.content).toContain('if [ -n "$AID_TRACE_SOURCE" ] && [ ! -d "$AID_TRACE_SOURCE" ]');
+    expect(file.content).toContain('AID_TRACE_RUNNER');
+    expect(file.content).toContain("runs-on: ${{ vars.AID_TRACE_RUNNER || 'ubuntu-latest' }}");
+    expect(file.content).not.toContain('id-token: write');
+    expect(file.content).not.toContain('trace-provider-');
+    expect(file.content).not.toContain('aws-actions/configure-aws-credentials');
+    expect(file.content).not.toContain('google-github-actions/auth');
+    expect(file.content).not.toContain('azure/login');
+    expect(file.content).toContain('npm install --global @aid-framework/cli@0.1');
+  });
+
+  it('selects the provider package and OIDC login for each cloud archive', () => {
+    const cases = [
+      {
+        kind: 's3' as const,
+        action: 'aws-actions/configure-aws-credentials@',
+        variables: ['AID_TRACE_AWS_ROLE_ARN', 'AID_TRACE_AWS_REGION'],
+        packages: ['@aid-framework/trace-provider-s3@0.1', '@aws-sdk/client-s3'],
+        forbidden: ['trace-provider-gcs', 'trace-provider-azure', 'azure/login'],
+      },
+      {
+        kind: 'gcs' as const,
+        action: 'google-github-actions/auth@',
+        variables: ['AID_TRACE_GCP_WORKLOAD_IDENTITY_PROVIDER', 'AID_TRACE_GCP_SERVICE_ACCOUNT'],
+        packages: ['@aid-framework/trace-provider-gcs@0.1', '@google-cloud/storage'],
+        forbidden: ['trace-provider-s3', 'trace-provider-azure'],
+      },
+      {
+        kind: 'azure-blob' as const,
+        action: 'azure/login@',
+        variables: [
+          'AID_TRACE_AZURE_CLIENT_ID',
+          'AID_TRACE_AZURE_TENANT_ID',
+          'AID_TRACE_AZURE_SUBSCRIPTION_ID',
+        ],
+        packages: [
+          '@aid-framework/trace-provider-azure@0.1',
+          '@azure/storage-blob',
+          '@azure/identity',
+        ],
+        forbidden: ['trace-provider-s3', 'trace-provider-gcs'],
+      },
+    ];
+    for (const scenario of cases) {
+      const workflow = scaffoldTraceCollection(
+        { ...BASE, archiveKind: scenario.kind },
+        '0.1',
+      ).content;
+      expect(workflow).toContain('  id-token: write');
+      expect(workflow).toContain(scenario.action);
+      for (const variable of scenario.variables) {
+        expect(workflow).toContain(`${variable}: \${{ vars.${variable} }}`);
+        expect(workflow).toContain(`if [ -z "$${variable}" ]`);
+        expect(workflow).toContain(`::warning::${variable} is not set`);
+      }
+      for (const pkg of scenario.packages) expect(workflow).toContain(pkg);
+      for (const forbidden of scenario.forbidden) expect(workflow).not.toContain(forbidden);
+      expect(workflow).not.toContain('AID_TRACE_RUNNER variable.');
+    }
+  });
+
+  it('configures each cloud login through operator variables, with no stored credential', () => {
+    const s3 = scaffoldTraceCollection({ ...BASE, archiveKind: 's3' }, '0.1').content;
+    expect(s3).toContain('role-to-assume: ${{ vars.AID_TRACE_AWS_ROLE_ARN }}');
+    expect(s3).toContain('aws-region: ${{ vars.AID_TRACE_AWS_REGION }}');
+    expect(s3).not.toContain('aws-access-key-id');
+
+    const gcs = scaffoldTraceCollection({ ...BASE, archiveKind: 'gcs' }, '0.1').content;
+    expect(gcs).toContain(
+      'workload_identity_provider: ${{ vars.AID_TRACE_GCP_WORKLOAD_IDENTITY_PROVIDER }}',
+    );
+    expect(gcs).toContain('service_account: ${{ vars.AID_TRACE_GCP_SERVICE_ACCOUNT }}');
+    expect(gcs).toContain('create_credentials_file: true');
+    expect(gcs).toContain(
+      'GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.gcp-auth.outputs.credentials_file_path }}',
+    );
+
+    const azure = scaffoldTraceCollection({ ...BASE, archiveKind: 'azure-blob' }, '0.1').content;
+    expect(azure).toContain('client-id: ${{ vars.AID_TRACE_AZURE_CLIENT_ID }}');
+    expect(azure).toContain('tenant-id: ${{ vars.AID_TRACE_AZURE_TENANT_ID }}');
+    expect(azure).toContain('subscription-id: ${{ vars.AID_TRACE_AZURE_SUBSCRIPTION_ID }}');
+    expect(azure).not.toContain('client-secret');
+  });
+
+  it('pins every action to a full commit SHA', () => {
+    for (const kind of ['filesystem', 's3', 'gcs', 'azure-blob'] as const) {
+      const workflow = scaffoldTraceCollection({ ...BASE, archiveKind: kind }, '0.1').content;
+      const uses = workflow
+        .split('\n')
+        .filter((line) => line.includes('uses:'))
+        .map((line) => line.slice(line.indexOf('uses:') + 'uses:'.length).trim());
+      expect(uses.length).toBeGreaterThan(0);
+      for (const reference of uses) {
+        expect(reference, reference).toMatch(/^[^@]+@[0-9a-f]{40}$/);
+      }
+    }
   });
 });
 

@@ -75,9 +75,13 @@
 # this file assumes the job starts as soon as detection finishes.
 #
 # Bootstrap asymmetry, on the record: npm's trusted-publisher UI exists only for a package
-# that already exists, so each of the seven npm packages needs one initial publish by some
-# other means before OIDC works for it. PyPI has no such gap. This file is written for the
-# steady state and deliberately carries no token-based bootstrap machinery.
+# that already exists, so each npm package needs one initial publish by some other means
+# before OIDC works for it. PyPI has no such gap. This file is written for the steady state
+# and deliberately carries no token-based bootstrap machinery. The three provider packages
+# added for RFC 0014 Phase 3 (`@aid-framework/trace-provider-{s3,gcs,azure}`) each need that
+# one-time bootstrap -- a maintainer `pnpm publish --access public --no-git-checks` with an
+# npm login or token, then the Trusted Publisher record below -- before this workflow can
+# upload them.
 #
 # Re-runs are safe. Both registries are asked for the exact version first, and a version that
 # is already there is reported as skipped rather than retried, so a release that died halfway

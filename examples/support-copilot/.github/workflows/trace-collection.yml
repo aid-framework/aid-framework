@@ -1,0 +1,117 @@
+# Generated once by `aid gen` for the `py-fastapi` target, then yours.
+# A scaffold file is never overwritten and never recorded in aid.manifest.json.
+# Scheduled collection recipe: pulls a bounded archive window, samples it into an
+# unreviewed dataset, and uploads that dataset as a review artifact. Credentials come
+# from the operator OIDC configuration and the trace-collection environment; none are
+# stored in this file. It never commits a dataset, opens a promotion PR, merges or
+# deploys anything: human curation is the only path to a versioned gate.ci dataset.
+name: Trace collection
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset:
+        description: dataset name for the review artifact
+        required: false
+        default: trace_review
+      sample:
+        description: deterministic trace-id sampling rate (0 < rate <= 1)
+        required: false
+        default: '0.25'
+      limit:
+        description: maximum exported cases in the review sample
+        required: false
+        default: '200'
+      segments:
+        description: maximum newest archive segments to pull
+        required: false
+        default: '50'
+      since_days:
+        description: number of days back from the run time to collect
+        required: false
+        default: '7'
+  schedule:
+    - cron: '0 7 * * 1'
+
+concurrency:
+  group: trace-collection-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    name: Collect trace review sample
+    environment: trace-collection
+    runs-on: ${{ vars.AID_TRACE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    env:
+      AID_TRACE_SOURCE: ${{ vars.AID_TRACE_ARCHIVE_URI }}
+      DATASET: ${{ inputs.dataset || 'trace_review' }}
+      SAMPLE: ${{ inputs.sample || '0.25' }}
+      LIMIT: ${{ inputs.limit || '200' }}
+      SEGMENTS: ${{ inputs.segments || '50' }}
+      SINCE_DAYS: ${{ inputs.since_days || '7' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Check the operator configuration
+        run: |
+          missing=0
+          if [ -z "$AID_TRACE_SOURCE" ]; then
+            echo "::warning::AID_TRACE_ARCHIVE_URI is not set"
+            missing=1
+          fi
+          if [ -n "$AID_TRACE_SOURCE" ] && [ ! -d "$AID_TRACE_SOURCE" ]; then
+            echo "::warning::AID_TRACE_ARCHIVE_URI is not a mounted directory on this runner"
+            missing=1
+          fi
+          if [ "$missing" -ne 0 ]; then
+            echo "::error::Configure AID_TRACE_ARCHIVE_URI as a mounted archive directory on the runner selected with the AID_TRACE_RUNNER variable."
+            exit 1
+          fi
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Install the AID CLI
+        run: npm install --global @aid-framework/cli@0.1
+      - name: Pull a bounded archive window
+        id: pull
+        run: |
+          SINCE="$(node -e 'console.log(new Date(Date.now() - Number(process.env.SINCE_DAYS) * 86400000).toISOString())')"
+          rm -rf .aid-traces/pulled
+          mkdir -p .aid-traces/pulled
+          aid trace pull --from "$AID_TRACE_SOURCE" --to .aid-traces/pulled --since "$SINCE" --limit "$SEGMENTS" --verify
+          echo "since=$SINCE" >> "$GITHUB_OUTPUT"
+          if find .aid-traces/pulled -maxdepth 1 -name '*.manifest.json' | grep -q .; then
+            echo "has_segments=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_segments=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No archive segments matched the window; no review artifact is produced."
+          fi
+      - name: Export an unreviewed sample
+        if: steps.pull.outputs.has_segments == 'true'
+        env:
+          SINCE: ${{ steps.pull.outputs.since }}
+          SEED: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          case "$DATASET" in
+            ''|*[!A-Za-z0-9._-]*)
+              echo "::error::dataset must use only letters, digits, dots, underscores and hyphens"
+              exit 1
+              ;;
+          esac
+          mkdir -p .aid-traces/review
+          aid trace export --dataset "$DATASET" --from .aid-traces/pulled --spec "app/app.spec.yaml" --since "$SINCE" --sample "$SAMPLE" --seed "$SEED" --limit "$LIMIT" --out ".aid-traces/review/$DATASET.json"
+      - name: Upload the unreviewed review artifact
+        if: steps.pull.outputs.has_segments == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: trace-review-${{ github.run_id }}
+          path: .aid-traces/review/*.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: State the curation boundary
+        if: always()
+        run: |
+          echo "::notice::The review dataset is unreviewed. Only a person can curate it into a versioned gate.ci dataset; this workflow never commits, pushes, promotes or merges."

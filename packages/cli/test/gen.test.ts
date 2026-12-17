@@ -20,6 +20,7 @@ import {
   CI_WORKFLOW_PATH,
   EVALS_WORKFLOW_PATH,
   INFRA_PLAN_WORKFLOW_PATH,
+  TRACE_COLLECTION_WORKFLOW_PATH,
 } from '@aid-framework/generator-sdk';
 import { afterAll, describe, expect, it } from 'vitest';
 import { aid, cloneExample, EXAMPLE_ROOT, isBuildArtifact, project, SPEC_PATH } from './helpers.js';
@@ -200,6 +201,7 @@ describe('aid gen', () => {
       CI_WORKFLOW_PATH,
       EVALS_WORKFLOW_PATH,
       INFRA_PLAN_WORKFLOW_PATH,
+      TRACE_COLLECTION_WORKFLOW_PATH,
       'app/__init__.py',
       'pyproject.toml',
       'requirements.txt',

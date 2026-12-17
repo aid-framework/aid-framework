@@ -1,6 +1,6 @@
 {
   "name": "@aid-framework/trace-provider-azure",
-  "version": "0.1.224",
+  "version": "0.1.225",
   "description": "Optional Azure Blob Storage provider for `aid trace pull`: reads trace archive manifests and segments with DefaultAzureCredential.",
   "license": "Apache-2.0",
   "repository": {

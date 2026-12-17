@@ -34,6 +34,14 @@ export const EVALS_WORKFLOW_PATH = '.github/workflows/evals.yml';
 export const INFRA_PLAN_WORKFLOW_PATH = '.github/workflows/infra-plan.yml';
 
 /**
+ * Scheduled trace collection: pull a bounded archive window and upload an unreviewed
+ * review dataset. A recipe only -- it never commits a dataset, opens a promotion PR,
+ * merges or applies anything. Human curation is the only path to a versioned `gate.ci`
+ * dataset, and credentials come from operator-supplied environment/OIDC configuration.
+ */
+export const TRACE_COLLECTION_WORKFLOW_PATH = '.github/workflows/trace-collection.yml';
+
+/**
  * Action pins. A tag is mutable; a SHA is not, and a generated workflow that runs
  * `@v4` is one force-push away from running different code than it did last week.
  * These are the commits the `v4`/`v5` tags resolved to when this was written.
@@ -44,6 +52,8 @@ export const ACTION_PINS = {
   setupPython: 'actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065',
   configureAws: 'aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd',
   googleAuth: 'google-github-actions/auth@71f986410dfbc7added4569d411d040a91dc6935',
+  azureLogin: 'azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906',
+  uploadArtifact: 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02',
   setupTofu: 'opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4',
 } as const;
 
@@ -904,4 +914,277 @@ export function scaffoldInfraPlan(profile: InfraPlanProfile, cliRange: string): 
   ].join('\n');
 
   return { path: INFRA_PLAN_WORKFLOW_PATH, content, owner: 'scaffold' };
+}
+
+/** Archive destinations a trace collection recipe can retrieve from. */
+export type TraceArchiveKind = 'filesystem' | 's3' | 'gcs' | 'azure-blob';
+
+export interface TraceCollectionProfile {
+  /** The target name, used in the workflow's title so a reader knows what generated it. */
+  readonly target: string;
+  /** Spec path relative to the repository root. */
+  readonly specPath: string;
+  /** The declared `observability.archive.kind`. */
+  readonly archiveKind: TraceArchiveKind;
+  /** The declared `observability.archive.uriEnv` variable name. */
+  readonly uriEnv: string;
+}
+
+/**
+ * The scheduled trace collection recipe, for a project whose spec declares a redacted
+ * evaluation archive.
+ *
+ * It is a recipe, not a promotion pipeline: on a weekly schedule or manual dispatch it
+ * pulls a bounded archive window with `aid trace pull`, samples it with
+ * `aid trace export --sample` into an unreviewed dataset, and uploads that file as a
+ * GitHub Actions artifact. It never commits, pushes, opens a pull request, merges,
+ * promotes or deploys, and it has no `contents: write` permission. Every exported case
+ * carries the `unreviewed` tag, and a human curating the file and wiring it into a
+ * `gate.ci` eval is the only path to a versioned dataset gate.
+ *
+ * Credentials are deliberately absent: the workflow reads the destination and cloud
+ * configuration from the operator's repository or `trace-collection` environment
+ * variables, and authenticates through each cloud's OIDC action. The CLI and provider
+ * package are installed from the release line. Filesystem archives need a runner with
+ * the archive mounted; set the `AID_TRACE_RUNNER` variable to that runner's label.
+ */
+export function scaffoldTraceCollection(
+  profile: TraceCollectionProfile,
+  cliRange: string,
+): GeneratedFile {
+  const cloud = profile.archiveKind !== 'filesystem';
+  const install = [`@aid-framework/cli@${cliRange}`];
+  if (profile.archiveKind === 's3') {
+    install.push(`@aid-framework/trace-provider-s3@${cliRange}`, '@aws-sdk/client-s3');
+  } else if (profile.archiveKind === 'gcs') {
+    install.push(`@aid-framework/trace-provider-gcs@${cliRange}`, '@google-cloud/storage');
+  } else if (profile.archiveKind === 'azure-blob') {
+    install.push(
+      `@aid-framework/trace-provider-azure@${cliRange}`,
+      '@azure/storage-blob',
+      '@azure/identity',
+    );
+  }
+
+  const cloudVariables =
+    profile.archiveKind === 's3'
+      ? ['AID_TRACE_AWS_ROLE_ARN', 'AID_TRACE_AWS_REGION']
+      : profile.archiveKind === 'gcs'
+        ? ['AID_TRACE_GCP_WORKLOAD_IDENTITY_PROVIDER', 'AID_TRACE_GCP_SERVICE_ACCOUNT']
+        : profile.archiveKind === 'azure-blob'
+          ? [
+              'AID_TRACE_AZURE_CLIENT_ID',
+              'AID_TRACE_AZURE_TENANT_ID',
+              'AID_TRACE_AZURE_SUBSCRIPTION_ID',
+            ]
+          : [];
+
+  const authSteps: string[] =
+    profile.archiveKind === 's3'
+      ? [
+          '      - name: Configure AWS credentials',
+          `        uses: ${ACTION_PINS.configureAws}`,
+          '        with:',
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+          '          role-to-assume: ${{ vars.AID_TRACE_AWS_ROLE_ARN }}',
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+          '          aws-region: ${{ vars.AID_TRACE_AWS_REGION }}',
+        ]
+      : profile.archiveKind === 'gcs'
+        ? [
+            '      - name: Authenticate to Google Cloud',
+            '        id: gcp-auth',
+            `        uses: ${ACTION_PINS.googleAuth}`,
+            '        with:',
+            // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+            '          workload_identity_provider: ${{ vars.AID_TRACE_GCP_WORKLOAD_IDENTITY_PROVIDER }}',
+            // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+            '          service_account: ${{ vars.AID_TRACE_GCP_SERVICE_ACCOUNT }}',
+            '          create_credentials_file: true',
+          ]
+        : profile.archiveKind === 'azure-blob'
+          ? [
+              '      - name: Authenticate to Azure',
+              `        uses: ${ACTION_PINS.azureLogin}`,
+              '        with:',
+              // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+              '          client-id: ${{ vars.AID_TRACE_AZURE_CLIENT_ID }}',
+              // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+              '          tenant-id: ${{ vars.AID_TRACE_AZURE_TENANT_ID }}',
+              // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+              '          subscription-id: ${{ vars.AID_TRACE_AZURE_SUBSCRIPTION_ID }}',
+            ]
+          : [];
+
+  const checkLines = [
+    '          missing=0',
+    '          if [ -z "$AID_TRACE_SOURCE" ]; then',
+    `            echo "::warning::${profile.uriEnv} is not set"`,
+    '            missing=1',
+    '          fi',
+    ...(cloud
+      ? cloudVariables.flatMap((name) => [
+          `          if [ -z "$${name}" ]; then`,
+          `            echo "::warning::${name} is not set"`,
+          '            missing=1',
+          '          fi',
+        ])
+      : [
+          '          if [ -n "$AID_TRACE_SOURCE" ] && [ ! -d "$AID_TRACE_SOURCE" ]; then',
+          `            echo "::warning::${profile.uriEnv} is not a mounted directory on this runner"`,
+          '            missing=1',
+          '          fi',
+        ]),
+    '          if [ "$missing" -ne 0 ]; then',
+    ...(cloud
+      ? [
+          `            echo "::error::Configure ${[profile.uriEnv, ...cloudVariables].join(', ')} as repository or trace-collection environment variables; this workflow stores no credentials."`,
+        ]
+      : [
+          `            echo "::error::Configure ${profile.uriEnv} as a mounted archive directory on the runner selected with the AID_TRACE_RUNNER variable."`,
+        ]),
+    '            exit 1',
+    '          fi',
+  ];
+
+  const gcsCredentials =
+    profile.archiveKind === 'gcs'
+      ? [
+          '        env:',
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+          '          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.gcp-auth.outputs.credentials_file_path }}',
+        ]
+      : [];
+
+  const content = [
+    `# Generated once by \`aid gen\` for the \`${profile.target}\` target, then yours.`,
+    '# A scaffold file is never overwritten and never recorded in aid.manifest.json.',
+    '# Scheduled collection recipe: pulls a bounded archive window, samples it into an',
+    '# unreviewed dataset, and uploads that dataset as a review artifact. Credentials come',
+    '# from the operator OIDC configuration and the trace-collection environment; none are',
+    '# stored in this file. It never commits a dataset, opens a promotion PR, merges or',
+    '# deploys anything: human curation is the only path to a versioned gate.ci dataset.',
+    'name: Trace collection',
+    '',
+    'on:',
+    '  workflow_dispatch:',
+    '    inputs:',
+    '      dataset:',
+    '        description: dataset name for the review artifact',
+    '        required: false',
+    '        default: trace_review',
+    '      sample:',
+    '        description: deterministic trace-id sampling rate (0 < rate <= 1)',
+    '        required: false',
+    "        default: '0.25'",
+    '      limit:',
+    '        description: maximum exported cases in the review sample',
+    '        required: false',
+    "        default: '200'",
+    '      segments:',
+    '        description: maximum newest archive segments to pull',
+    '        required: false',
+    "        default: '50'",
+    '      since_days:',
+    '        description: number of days back from the run time to collect',
+    '        required: false',
+    "        default: '7'",
+    '  schedule:',
+    "    - cron: '0 7 * * 1'",
+    '',
+    'concurrency:',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+    '  group: trace-collection-${{ github.workflow }}-${{ github.ref }}',
+    '  cancel-in-progress: false',
+    '',
+    'permissions:',
+    '  contents: read',
+    ...(cloud ? ['  id-token: write'] : []),
+    '',
+    'jobs:',
+    '  collect:',
+    '    name: Collect trace review sample',
+    '    environment: trace-collection',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+    "    runs-on: ${{ vars.AID_TRACE_RUNNER || 'ubuntu-latest' }}",
+    '    timeout-minutes: 20',
+    '    env:',
+    `      AID_TRACE_SOURCE: \${{ vars.${profile.uriEnv} }}`,
+    ...cloudVariables.map((name) => `      ${name}: \${{ vars.${name} }}`),
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+    "      DATASET: ${{ inputs.dataset || 'trace_review' }}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+    "      SAMPLE: ${{ inputs.sample || '0.25' }}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+    "      LIMIT: ${{ inputs.limit || '200' }}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+    "      SEGMENTS: ${{ inputs.segments || '50' }}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+    "      SINCE_DAYS: ${{ inputs.since_days || '7' }}",
+    '    steps:',
+    `      - uses: ${ACTION_PINS.checkout}`,
+    '      - name: Check the operator configuration',
+    '        run: |',
+    ...checkLines,
+    `      - uses: ${ACTION_PINS.setupNode}`,
+    '        with:',
+    `          node-version: '${SCAFFOLD_NODE_MAJOR}'`,
+    ...(cloud
+      ? [
+          '      - name: Install the AID CLI and trace provider',
+          `        run: npm install --global ${install.join(' ')}`,
+        ]
+      : [
+          '      - name: Install the AID CLI',
+          `        run: npm install --global ${install.join(' ')}`,
+        ]),
+    ...authSteps,
+    '      - name: Pull a bounded archive window',
+    '        id: pull',
+    ...gcsCredentials,
+    '        run: |',
+    '          SINCE="$(node -e \'console.log(new Date(Date.now() - Number(process.env.SINCE_DAYS) * 86400000).toISOString())\')"',
+    '          rm -rf .aid-traces/pulled',
+    '          mkdir -p .aid-traces/pulled',
+    '          aid trace pull --from "$AID_TRACE_SOURCE" --to .aid-traces/pulled --since "$SINCE" --limit "$SEGMENTS" --verify',
+    '          echo "since=$SINCE" >> "$GITHUB_OUTPUT"',
+    "          if find .aid-traces/pulled -maxdepth 1 -name '*.manifest.json' | grep -q .; then",
+    '            echo "has_segments=true" >> "$GITHUB_OUTPUT"',
+    '          else',
+    '            echo "has_segments=false" >> "$GITHUB_OUTPUT"',
+    '            echo "::notice::No archive segments matched the window; no review artifact is produced."',
+    '          fi',
+    '      - name: Export an unreviewed sample',
+    "        if: steps.pull.outputs.has_segments == 'true'",
+    '        env:',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+    '          SINCE: ${{ steps.pull.outputs.since }}',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+    '          SEED: ${{ github.run_id }}-${{ github.run_attempt }}',
+    '        run: |',
+    '          case "$DATASET" in',
+    "            ''|*[!A-Za-z0-9._-]*)",
+    '              echo "::error::dataset must use only letters, digits, dots, underscores and hyphens"',
+    '              exit 1',
+    '              ;;',
+    '          esac',
+    '          mkdir -p .aid-traces/review',
+    `          aid trace export --dataset "$DATASET" --from .aid-traces/pulled --spec "${profile.specPath}" --since "$SINCE" --sample "$SAMPLE" --seed "$SEED" --limit "$LIMIT" --out ".aid-traces/review/$DATASET.json"`,
+    '      - name: Upload the unreviewed review artifact',
+    "        if: steps.pull.outputs.has_segments == 'true'",
+    `        uses: ${ACTION_PINS.uploadArtifact}`,
+    '        with:',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, emitted literally.
+    '          name: trace-review-${{ github.run_id }}',
+    '          path: .aid-traces/review/*.json',
+    '          if-no-files-found: error',
+    '          retention-days: 14',
+    '      - name: State the curation boundary',
+    '        if: always()',
+    '        run: |',
+    '          echo "::notice::The review dataset is unreviewed. Only a person can curate it into a versioned gate.ci dataset; this workflow never commits, pushes, promotes or merges."',
+    '',
+  ].join('\n');
+
+  return { path: TRACE_COLLECTION_WORKFLOW_PATH, content, owner: 'scaffold' };
 }

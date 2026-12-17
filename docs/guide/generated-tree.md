@@ -12,7 +12,7 @@ happens on the second run.
 | Tree | Files in the tree | In the manifest |
 | --- | --- | --- |
 | The tutorial from [getting started](getting-started.md) | 28 | 20 |
-| `examples/support-copilot` | 69 | 42 |
+| `examples/support-copilot` | 70 | 42 |
 
 The difference is not the generator being inconsistent. It is the rule: **the generator only
 manages what it can reproduce from the spec.** A file you write - `app/main.py`, an eval
@@ -54,6 +54,7 @@ app/
     evals.yml                           scaffold, when a `gate.ci` eval is declared
     infra-plan.yml                      scaffold
     release.yml                         scaffold, when a deployment declares `image`
+    trace-collection.yml                scaffold, when a redacted archive is declared
 <project root>
   pyproject.toml                        scaffold
   requirements.txt                      scaffold
@@ -66,6 +67,10 @@ app/
 for every project, because it detects its own inputs instead of assuming an `infra/`
 directory exists. `release.yml` is scaffolded when a deployment declares `deployments[].image`
 (spec `0.4`), because a project that never named a registry repository has nothing to publish.
+`trace-collection.yml` is scaffolded when the spec declares an archive with
+`observability.content: redacted`: it pulls a bounded archive window, exports a deterministic
+review sample, and uploads it as an unreviewed artifact under the `trace-collection` environment,
+never committing or promoting it.
 
 ## The three owned tiers
 
@@ -82,7 +87,11 @@ directory exists. `release.yml` is scaffolded when a deployment declares `deploy
   from a fork cannot hold the credential it needs. That same workflow records the spans each eval
   run produces (`.aid-traces`) and reads them back with `aid cost`, so a run reports what it spent;
   setting the repository variable `AID_COST_BUDGET` turns that report into a ceiling the run fails
-  against. The infra plan is manual for the same reason the eval run is: it assumes a cloud role
+  against. The trace collection workflow runs weekly and on demand when a redacted archive is
+  declared: it pulls a bounded production window, exports a deterministic `--sample` as an
+  unreviewed dataset, and uploads that file as a review artifact, with operator OIDC/environment
+  variables and no stored credential. It never commits, pushes, promotes or merges; a person
+  curating the artifact is the only path to a versioned `gate.ci` dataset. The infra plan is manual for the same reason the eval run is: it assumes a cloud role
   through OIDC (`AID_INFRA_ROLE_ARN`, `AID_INFRA_REGION`), and a plan against a real account is
   something a human dispatches. It initialises the environment root before calling
   `aid infra plan`, which drives `tofu` or `cdk` but does not run `init` itself. The release

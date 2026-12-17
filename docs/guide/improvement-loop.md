@@ -69,7 +69,12 @@ bounded window locally with checksum verification and resume, from a mounted dir
 through an optional cloud provider package. Export reads that flat local directory with no
 cloud credentials, and sampling means `aid cost` over an archive is an estimate rather than a
 full ledger; the [trace archive walkthrough](../walkthroughs/trace-archive.md) covers the
-declaration, destinations, layout, flags and boundaries.
+declaration, destinations, layout, flags and boundaries. Both generators scaffold
+`.github/workflows/trace-collection.yml` when the archive captures redacted content: a weekly or
+manual workflow runs `aid trace pull` and `aid trace export --sample` and uploads the unreviewed
+dataset as a review artifact, configured through operator OIDC/environment variables. It never
+commits, pushes, promotes or merges, so human curation remains the only path to a versioned
+`gate.ci` dataset.
 
 Every case is tagged `unreviewed`, because `expected` is what the run happened to output.
 That is a record of behaviour, not a judgement about a good answer, so an `exact` metric

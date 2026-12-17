@@ -70,14 +70,15 @@ describe('the committed example', () => {
     // `generated/Dockerfile`, the only artifact that depends on where the app runs rather
     // than on what it does. 37 since B1: an `agent:` eval adds `generated/evals/<id>.py`,
     // the offline runner that replays a recording and scores the trajectory.
-    // The scaffold tier is 7 since P9: the CI workflow, the eval workflow two `gate.ci`
-    // evals earn, the manual infra plan, and the four files that let a fresh checkout
-    // install and test itself -- `pyproject.toml`, `requirements.txt`, the package marker
-    // and a smoke test, because a tree with no test fails the CI job that now runs.
+    // The scaffold tier is 8 since RFC 0014 Phase 4: the CI workflow, the eval workflow two
+    // `gate.ci` evals earn, the manual infra plan, the scheduled trace collection recipe a
+    // redacted archive earns, and the four files that let a fresh checkout install and test
+    // itself -- `pyproject.toml`, `requirements.txt`, the package marker and a smoke test,
+    // because a tree with no test fails the CI job that now runs.
     expect(generated().length).toBe(37);
     expect(planFilesByOwner('business').length).toBe(5);
-    expect(planFilesByOwner('scaffold').length).toBe(7);
-    expect(shipped.size).toBe(49);
+    expect(planFilesByOwner('scaffold').length).toBe(8);
+    expect(shipped.size).toBe(50);
   });
 
   it('records every generated file in aid.manifest.json at the hash of its bytes', () => {

@@ -112,10 +112,11 @@ function matrixImages(content: string): string[] {
 describe('a spec that declares no image', () => {
   it('plans no release workflow, because there is nothing to publish', () => {
     expect(examplePlan().files.map((file) => file.path)).not.toContain(RELEASE_WORKFLOW_PATH);
-    // The three workflows that do not depend on the spec's registry stay planned. Counted
-    // as workflows rather than as scaffold files: the dependency manifests are scaffold
-    // too, and a spec change that added or dropped one must not move this number.
-    expect(plannedWorkflows(exampleSpecText())).toHaveLength(3);
+    // The four workflows that do not depend on the spec's registry stay planned (CI, evals,
+    // infra plan and trace collection). Counted as workflows rather than as scaffold files:
+    // the dependency manifests are scaffold too, and a spec change that added or dropped
+    // one must not move this number.
+    expect(plannedWorkflows(exampleSpecText())).toHaveLength(4);
   });
 });
 
@@ -123,7 +124,7 @@ describe('a spec that declares an image', () => {
   it('plans the release workflow as a scaffold file', () => {
     const paths = plannedScaffoldPaths(specWithImage());
     expect(paths).toContain(RELEASE_WORKFLOW_PATH);
-    expect(plannedWorkflows(specWithImage())).toHaveLength(4);
+    expect(plannedWorkflows(specWithImage())).toHaveLength(5);
 
     const release = buildForSpecText(specWithImage(), 'app.spec.yaml').plan.files.find(
       (file) => file.path === RELEASE_WORKFLOW_PATH,
