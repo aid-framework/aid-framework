@@ -2443,11 +2443,44 @@ describe('the decisions section', () => {
     expect(diagnostics[0]?.message).toContain("'decisions' requires specVersion 0.6");
   });
 
-  it('closes the provider to typesafe, the only one the runtime serves', () => {
+  it('closes the provider to the served decision vendors', () => {
     const diagnostics = validateSpec(doc({ triage: { ...choice, provider: 'jev' } }));
 
     expect(codes(diagnostics)).toEqual([DIAGNOSTIC_CODES.schemaViolation]);
     expect(paths(diagnostics)).toEqual(['decisions.triage.provider']);
+  });
+
+  it('accepts the OpenAI and Gemini decision providers from spec 0.42', () => {
+    expect(
+      validateSpec(
+        doc(
+          {
+            triage: { ...choice, provider: 'openai', model: 'gpt-6-luna' },
+            urgency: { ...score, provider: 'gemini', model: 'gemini-decision-2' },
+          },
+          '0.42',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('refuses the OpenAI and Gemini decision providers below spec 0.42', () => {
+    const diagnostics = validateSpec(
+      doc(
+        {
+          triage: { ...choice, provider: 'openai', model: 'gpt-6-luna' },
+          urgency: { ...score, provider: 'gemini', model: 'gemini-decision-2' },
+        },
+        '0.41',
+      ),
+    );
+
+    expect(codes(diagnostics)).toEqual([
+      DIAGNOSTIC_CODES.notSupported,
+      DIAGNOSTIC_CODES.notSupported,
+    ]);
+    expect(paths(diagnostics)).toEqual(['decisions.triage.provider', 'decisions.urgency.provider']);
+    expect(diagnostics[0]?.message).toContain('requires specVersion 0.42');
   });
 
   it('refuses criteria on a noul question, which has nothing to choose between', () => {

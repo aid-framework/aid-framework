@@ -12,6 +12,7 @@
  * scopes are `thread`/`user`/`global`.
  */
 
+import type { DecisionProvider } from '../decisions.js';
 import { ConfigurationError } from '../errors.js';
 import { repr } from '../internal/json.js';
 import { type Capability, CostProfile, ModelSpec } from '../types.js';
@@ -112,6 +113,10 @@ export interface DecisionDefinition {
    * confidence under the floor is a policy failure and blocks regardless.
    */
   readonly onError: 'allow' | 'block';
+  /** Decision vendor; omitted by older generated modules and treated as typesafe. */
+  readonly provider?: DecisionProvider;
+  /** Choice label -> vendor-facing description pairs. */
+  readonly descriptions?: Readonly<Record<string, string>>;
 }
 
 /** One IR `memory` entry, resolved for the scope rules in `agents/memory`. */
@@ -531,14 +536,29 @@ function decisionDefinition(
   entry: Record<string, unknown>,
 ): DecisionDefinition {
   const where = `decision ${repr(decisionId)}`;
+  const provider = entry.provider;
+  if (
+    provider !== undefined &&
+    provider !== null &&
+    provider !== 'typesafe' &&
+    provider !== 'openai' &&
+    provider !== 'gemini'
+  ) {
+    throw new ConfigurationError(
+      `${where} names unknown provider ${JSON.stringify(provider)}; expected one of typesafe, openai, gemini`,
+    );
+  }
   const criteria = entry.criteria;
   let labels: readonly string[];
+  let descriptions: Record<string, string> | undefined;
   if (criteria === undefined || criteria === null) {
     labels = [];
   } else if (Array.isArray(criteria)) {
     labels = strList(criteria, `${where} criteria`);
   } else if (isObject(criteria)) {
     labels = sorted(Object.keys(criteria));
+    descriptions = {};
+    for (const label of labels) descriptions[label] = str(criteria[label]) ?? '';
   } else {
     throw new ConfigurationError(`${where} criteria must be a list or a label mapping`);
   }
@@ -548,6 +568,8 @@ function decisionDefinition(
     instructions: requiredStr(entry, 'instructions', where),
     criteria: labels,
     onError: entry.onError === 'allow' ? 'allow' : 'block',
+    provider: provider === 'openai' || provider === 'gemini' ? provider : 'typesafe',
+    ...(descriptions === undefined ? {} : { descriptions }),
   };
 }
 

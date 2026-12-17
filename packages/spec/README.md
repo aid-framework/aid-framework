@@ -96,7 +96,7 @@ const diagnostics = [
 | `pipelines` | 0.1 | The executable graph of steps |
 | `agents` | 0.2 | Agent loops, tool sets, transfer/delegation and budgets |
 | `guardrails` | 0.2 | Input/output policies and their enforcement |
-| `decisions` | 0.6 | TypeSafe AI Jev decision points: a typed question, not a chat model |
+| `decisions` | 0.6 | Decision points: a typed question answered by TypeSafe AI Jev, or from 0.42 by OpenAI or Gemini Decisions APIs; not a chat model |
 | `memory` | 0.2 | Conversation, user and global memory scopes |
 | `deployments` | 0.2 | Trigger, concurrency and streaming declarations |
 

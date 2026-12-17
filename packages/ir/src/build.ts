@@ -44,6 +44,7 @@ import {
   type BedrockPiiEntity,
   type BranchStep,
   DECISION_ON_ERROR,
+  DECISION_PROVIDERS,
   DECISION_QUESTION_TYPES,
   DEFAULT_ARCHIVE_SAMPLE_RATE,
   DEFAULT_CONTENT_MAX_CHARS,
@@ -57,6 +58,7 @@ import {
   DEPLOYMENT_IDENTITY_KINDS,
   DEPLOYMENT_INGRESS,
   type DecisionOnError,
+  type DecisionProvider,
   type DecisionQuestionType,
   type DecisionShape,
   type DeploymentApprovalsShape,
@@ -1315,10 +1317,13 @@ function buildDecisions(raw: unknown): DecisionShape[] {
   return sortedKeys(record).map((id) => {
     const entry = asRecord(record[id]) ?? {};
     const type = asString(entry.type);
+    const provider = asString(entry.provider);
     const decision: DecisionShape = {
       id,
       identity: decisionIdentity(id),
-      provider: 'typesafe',
+      provider: (DECISION_PROVIDERS as readonly string[]).includes(provider ?? '')
+        ? (provider as DecisionProvider)
+        : 'typesafe',
       model: asString(entry.model) ?? '',
       type: (DECISION_QUESTION_TYPES as readonly string[]).includes(type ?? '')
         ? (type as DecisionQuestionType)

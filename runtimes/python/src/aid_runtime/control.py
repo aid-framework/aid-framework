@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from aid_runtime.agents.policy import Principal, evaluate_policy, policy_source
 from aid_runtime.concurrency import ConcurrencyLimiter, holds_slot
-from aid_runtime.decisions import DecisionClient, DecisionQuestion
+from aid_runtime.decisions import DecisionQuestion, decision_client_for
 from aid_runtime.errors import PipelineError
 from aid_runtime.pipeline import STEPS_KEY, Pipeline, PipelineContext
 
@@ -243,14 +243,13 @@ def route(
     ``as_`` binds the label that was answered -- including one that fell through to
     ``otherwise`` -- so a later step can name the arm that ran rather than re-deriving
     it. The client is built on first use, not when the pipeline is assembled: an app
-    with no TypeSafe key still boots as long as no request reaches a route.
+    with no decision key still boots as long as no request reaches a route.
     """
     declared = dict(decisions or {})
-    factory = client_factory or DecisionClient
-    client: DecisionAsker | None = None
+    factory = client_factory
+    clients: dict[str, DecisionAsker] = {}
 
     async def _route(context: PipelineContext) -> PipelineContext:
-        nonlocal client
         nested = _enter(context, max_depth, f"route ({decision})")
         definition = declared.get(decision)
         if definition is None:
@@ -258,12 +257,16 @@ def route(
                 f"route needs a definition for decision {decision!r}; the generated app "
                 f"carries one for every decision its routes name"
             )
+        provider = definition.provider
+        client = clients.get(provider)
         if client is None:
-            client = factory()
+            client = factory() if factory is not None else decision_client_for(provider)
+            clients[provider] = client
         question = DecisionQuestion(
             type="choice",
             instructions=definition.instructions,
             criteria=definition.criteria,
+            descriptions=dict(definition.descriptions) if definition.descriptions else None,
         )
         try:
             response = await client.decide(

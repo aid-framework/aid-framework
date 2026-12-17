@@ -14,6 +14,8 @@ import type { DecisionAnswer, DecisionFetchLike, DecisionResponse } from '../src
 import {
   ATTRIBUTES,
   ConfigurationError,
+  DEFAULT_GEMINI_BASE_URL,
+  DEFAULT_OPENAI_BASE_URL,
   DEFAULT_TYPESAFE_BASE_URL,
   DecisionClient,
   DecisionQuestion,
@@ -417,5 +419,212 @@ describe('cost', () => {
     expect(attributes[ATTRIBUTES.inputTokens]).toBeUndefined();
     // The serving model is recorded even when the vendor omits usage.
     expect(attributes[ATTRIBUTES.responseModel]).toBe(MODEL);
+  });
+});
+
+// --- OpenAI and Gemini Decisions ------------------------------------------------
+
+describe('provider routing', () => {
+  it('resolves keys per provider and prices each provider list rate', () => {
+    expect(decisionKey({ OPENAI_API_KEY: 'openai-key' }, 'openai')).toBe('openai-key');
+    expect(decisionKey({ GEMINI_API_KEY: 'gemini-key' }, 'gemini')).toBe('gemini-key');
+    expect(decisionKey({ OPENAI_API_KEY: '' }, 'openai')).toBeUndefined();
+
+    expect(decisionCostUsd(1_000_000, 'openai')).toBeCloseTo(0.1, 12);
+    expect(decisionCostUsd(1_000_000, 'openai', 250_000)).toBeCloseTo(0.0775, 12);
+    expect(decisionCostUsd(1_000_000, 'gemini')).toBeCloseTo(0.1, 12);
+    expect(decisionCostUsd(undefined, 'openai')).toBe(0);
+  });
+
+  it('validates choice descriptions', () => {
+    const question = new DecisionQuestion({
+      type: 'choice',
+      instructions: 'Which team',
+      criteria: ['billing', 'technical'],
+      descriptions: { billing: 'Money', technical: 'Product' },
+    });
+    expect(question.descriptions).toEqual({ billing: 'Money', technical: 'Product' });
+    expect(
+      () =>
+        new DecisionQuestion({
+          type: 'score',
+          instructions: 'Rate',
+          criteria: ['bad', 'good'],
+          descriptions: { bad: 'Bad' },
+        }),
+    ).toThrow(/only supported for a choice/);
+    expect(
+      () =>
+        new DecisionQuestion({
+          type: 'choice',
+          instructions: 'Which team',
+          criteria: ['billing', 'technical'],
+          descriptions: { other: 'Unknown' },
+        }),
+    ).toThrow(/unknown criteria/);
+  });
+
+  it('round-trips an OpenAI choice on the decisions wire', async () => {
+    const recorded = stubFetch([
+      {
+        body: JSON.stringify({
+          answers: [
+            {
+              type: 'choice',
+              name: 'triage',
+              choice: 'billing',
+              confidence: 0.91,
+              probabilities: [
+                { value: 'billing', probability: 0.91 },
+                { value: 'technical', probability: 0.09 },
+              ],
+            },
+          ],
+          usage: {
+            input_tokens: 1_000_000,
+            input_tokens_details: { cached_tokens: 250_000 },
+            output_tokens: 0,
+          },
+        }),
+      },
+    ]);
+    const response = await clientFor(recorded.fetchImpl, { provider: 'openai' }).decide({
+      model: 'gpt-6-luna',
+      state: { message: 'I was charged twice' },
+      questions: {
+        triage: new DecisionQuestion({
+          type: 'choice',
+          instructions: 'Which team should handle this',
+          criteria: ['billing', 'technical'],
+          descriptions: { billing: 'Money', technical: 'Product' },
+        }),
+      },
+    });
+
+    const request = at(recorded.calls, 0);
+    expect(request.url).toBe(`${DEFAULT_OPENAI_BASE_URL}/decisions`);
+    expect(request.headers.authorization).toBe(`Bearer ${API_KEY}`);
+    expect(request.headers['x-goog-api-key']).toBeUndefined();
+    expect(JSON.parse(request.body)).toEqual({
+      model: 'gpt-6-luna',
+      input: [
+        {
+          role: 'user',
+          content: [{ type: 'input_json', data: { message: 'I was charged twice' } }],
+        },
+      ],
+      questions: [
+        {
+          type: 'choice',
+          name: 'triage',
+          instructions: 'Which team should handle this',
+          choices: [
+            { value: 'billing', description: 'Money' },
+            { value: 'technical', description: 'Product' },
+          ],
+        },
+      ],
+    });
+    const triage = answer(response, 'triage');
+    expect(triage.choice).toBe('billing');
+    expect(triage.confidence).toBe(0.91);
+    expect(triage.probabilities).toEqual({ billing: 0.91, technical: 0.09 });
+    expect(response.model).toBe('gpt-6-luna');
+    expect(response.cachedInputTokens).toBe(250_000);
+    expect(response.outputTokens).toBe(0);
+  });
+
+  it('maps an OpenAI predicate to noul and refuses a refusal answer', async () => {
+    const recorded = stubFetch([
+      {
+        body: JSON.stringify({
+          model: 'gpt-6-luna',
+          answers: [{ type: 'predicate', name: 'urgent', probability: 0.12 }],
+        }),
+      },
+      {
+        body: JSON.stringify({
+          model: 'gpt-6-luna',
+          answers: [{ type: 'refusal', name: 'urgent', refusal: 'Cannot judge' }],
+        }),
+      },
+    ]);
+    const client = clientFor(recorded.fetchImpl, { provider: 'openai' });
+    const questions = { urgent: urgent() };
+    const response = await client.decide({ model: 'gpt-6-luna', state: 'x', questions });
+    expect(JSON.parse(at(recorded.calls, 0).body).questions).toEqual([
+      { type: 'predicate', name: 'urgent', instructions: 'Is it urgent' },
+    ]);
+    expect(answer(response, 'urgent').type).toBe('noul');
+    expect(answer(response, 'urgent').noul).toBe(0.12);
+    await expect(client.decide({ model: 'gpt-6-luna', state: 'x', questions })).rejects.toThrow(
+      /refused the question/,
+    );
+  });
+
+  it('round-trips Gemini choice and noul answers on the decisions wire', async () => {
+    const recorded = stubFetch([
+      {
+        body: JSON.stringify({
+          answers: {
+            triage: {
+              type: 'choice',
+              choice: 'billing',
+              confidence: 0.8,
+              probabilities: { billing: 0.8, technical: 0.2 },
+            },
+            urgent: { type: 'noul', noul: 0.3, confidence: 0.7 },
+          },
+          usage: { total_input_tokens: 1000, total_output_tokens: 0 },
+        }),
+      },
+    ]);
+    const response = await clientFor(recorded.fetchImpl, { provider: 'gemini' }).decide({
+      model: 'gemini-decision-2',
+      state: { message: 'I was charged twice' },
+      questions: {
+        triage: new DecisionQuestion({
+          type: 'choice',
+          instructions: 'Which team should handle this',
+          criteria: ['technical', 'billing'],
+          descriptions: { billing: 'Money', technical: 'Product' },
+        }),
+        urgent: urgent(),
+      },
+    });
+
+    const request = at(recorded.calls, 0);
+    expect(request.url).toBe(`${DEFAULT_GEMINI_BASE_URL}/v1beta/decisions`);
+    expect(request.headers['x-goog-api-key']).toBe(API_KEY);
+    expect(request.headers.authorization).toBeUndefined();
+    expect(JSON.parse(request.body)).toEqual({
+      model: 'gemini-decision-2',
+      input: [{ type: 'text', text: '{"message":"I was charged twice"}' }],
+      questions: {
+        triage: {
+          type: 'choice',
+          instructions: 'Which team should handle this',
+          criteria: { billing: 'Money', technical: 'Product' },
+        },
+        urgent: { type: 'noul', instructions: 'Is it urgent' },
+      },
+    });
+    expect(response.model).toBe('gemini-decision-2');
+    expect(answer(response, 'triage').probabilities).toEqual({ billing: 0.8, technical: 0.2 });
+    expect(answer(response, 'urgent').noul).toBe(0.3);
+    expect(answer(response, 'urgent').confidence).toBe(0.7);
+    expect(response.inputTokens).toBe(1000);
+    expect(response.outputTokens).toBe(0);
+  });
+
+  it('rejects a Gemini question key the API cannot accept', async () => {
+    const recorded = stubFetch([]);
+    await expect(
+      clientFor(recorded.fetchImpl, { provider: 'gemini' }).decide({
+        model: 'gemini-decision-2',
+        state: 'x',
+        questions: { 'bad key': urgent() },
+      }),
+    ).rejects.toThrow(/question key/);
   });
 });

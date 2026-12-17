@@ -51,7 +51,12 @@ from pydantic import BaseModel, ConfigDict
 
 from aid_runtime.agents.ir import DecisionDefinition, GuardrailDefinition
 from aid_runtime.agents.managed import GuardrailClient, managed_client_for
-from aid_runtime.decisions import DecisionClient, DecisionQuestion, DecisionResponse
+from aid_runtime.decisions import (
+    DecisionClient,
+    DecisionQuestion,
+    DecisionResponse,
+    decision_client_for,
+)
 from aid_runtime.errors import ConfigurationError, GuardrailBlockedError
 
 __all__ = [
@@ -338,10 +343,10 @@ class GuardrailEngine:
     ) -> None:
         self._declared = dict(guardrails or {})
         self._decisions = dict(decisions or {})
-        #: Built on first use, not at import: an app with no TypeSafe key must still
+        #: Built on first use, not at import: an app with no decision key must still
         #: boot when no request reaches a decision-backed guardrail.
-        self._client_factory = client_factory or DecisionClient
-        self._client: DecisionAsker | None = None
+        self._client_factory = client_factory
+        self._clients: dict[str, DecisionAsker] = {}
         #: Same rule for a managed engine: a document with no managed-engine guardrail
         #: must never require cloud credentials to start.
         self._guardrail_client_factory = guardrail_client_factory
@@ -486,15 +491,26 @@ class GuardrailEngine:
                 "input",
                 f"decision {name!r} maps no answer label, so no answer could be acted on",
             )
-        if self._client is None:
-            self._client = self._client_factory()
+        provider = definition.provider
+        client = self._clients.get(provider)
+        if client is None:
+            if self._client_factory is not None:
+                client = self._client_factory()
+            elif provider == "typesafe":
+                # Keep the module-level DecisionClient seam monkeypatchable for tests and
+                # callers that supplied a Jev fake; other providers select by provider.
+                client = DecisionClient()
+            else:
+                client = decision_client_for(provider)
+            self._clients[provider] = client
         question = DecisionQuestion(
             type="choice",
             instructions=definition.instructions,
             criteria=definition.criteria,
+            descriptions=dict(definition.descriptions) if definition.descriptions else None,
         )
         try:
-            response = await self._client.decide(
+            response = await client.decide(
                 model=definition.model,
                 state=text,
                 questions={name: question},

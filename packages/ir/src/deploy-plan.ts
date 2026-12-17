@@ -14,6 +14,7 @@ import type {
   AlertAggregate,
   AlertWindow,
   BedrockGuardrailPolicy,
+  DecisionProvider,
   DeploymentEgress,
   DeploymentIngress,
   DeploymentTarget,
@@ -26,6 +27,7 @@ import type {
   KnowledgeBaseEngine,
   ModelArmorGuardrailPolicy,
   Provider,
+  StepShape,
   VectorStoreKind,
 } from './shapes.js';
 import { DEFAULT_KUBERNETES_NAMESPACE, isManagedRetriever, RUNTIME_CLOUDS } from './shapes.js';
@@ -707,18 +709,55 @@ function serviceEnv(
 }
 
 /**
- * The key a guardrail's decision model reads.
+ * The key a decision vendor's runtime client reads.
  *
- * A decision has no `apiKeyEnv` of its own -- the runtime client reads one fixed name --
- * so a guardrail answered by one needs the platform to resolve it, or the check fails
- * closed at the first request with a provider the deployment never provisioned.
+ * A decision has no `apiKeyEnv` of its own -- the runtime client reads one fixed name
+ * per provider -- so any deployed app that can ask a decision needs the platform to
+ * resolve its provider's key, or the call fails at the first request with a provider the
+ * deployment never provisioned.
  */
-const DECISION_KEY_ENV = 'TYPESAFE_API_KEY';
+const DECISION_KEY_ENVS: Readonly<Record<DecisionProvider, string>> = {
+  typesafe: 'TYPESAFE_API_KEY',
+  openai: 'OPENAI_API_KEY',
+  gemini: 'GEMINI_API_KEY',
+};
+
+function collectStepDecisions(steps: readonly StepShape[], found: Set<string>): void {
+  for (const step of steps) {
+    if (step.kind === 'route') {
+      found.add(step.decision);
+      for (const arm of Object.values(step.on)) collectStepDecisions(arm, found);
+      if (step.default !== undefined) collectStepDecisions(step.default, found);
+    } else if (step.kind === 'branch') {
+      collectStepDecisions(step.then, found);
+      collectStepDecisions(step.else, found);
+    } else if (step.kind === 'parallel') {
+      for (const branch of step.branches) collectStepDecisions(branch, found);
+    } else if (step.kind === 'map') {
+      collectStepDecisions([step.step], found);
+    }
+  }
+}
 
 function decisionSecrets(ir: IR): string[] {
-  return ir.guardrails.some((guardrail) => guardrail.decision !== undefined)
-    ? [DECISION_KEY_ENV]
-    : [];
+  const used = new Set<string>();
+  for (const guardrail of ir.guardrails) {
+    if (guardrail.decision !== undefined) used.add(guardrail.decision);
+  }
+  for (const pipeline of ir.pipelines) collectStepDecisions(pipeline.steps, used);
+  for (const evaluation of ir.evals) {
+    for (const metric of evaluation.metrics) {
+      if (metric.kind === 'decision') used.add(metric.decision);
+    }
+  }
+  if (used.size === 0) return [];
+  const keys = new Set<string>();
+  for (const decision of ir.decisions) {
+    if (!used.has(decision.id)) continue;
+    const key = DECISION_KEY_ENVS[decision.provider];
+    if (key !== undefined) keys.add(key);
+  }
+  return [...keys].sort();
 }
 
 /** Every name the platform must resolve, from all four sources. */

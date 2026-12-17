@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from aid_runtime.agents.guardrails import DecisionAsker
 from aid_runtime.agents.ir import DecisionDefinition
-from aid_runtime.decisions import DecisionClient, DecisionQuestion, DecisionResponse
+from aid_runtime.decisions import DecisionQuestion, DecisionResponse, decision_client_for
 from aid_runtime.errors import ConfigurationError, EvalError
 from aid_runtime.evals.dataset import EvalCase
 from aid_runtime.evals.predicate import evaluate_predicate
@@ -328,7 +328,7 @@ class LlmJudge:
 
 
 class DecisionScore:
-    """Scores a prediction with a TypeSafe AI Jev ``score`` decision.
+    """Scores a prediction with a decision vendor's ``score`` decision.
 
     ``deterministic`` is ``False``: the answer comes from a model, so the gate
     refuses to threshold on it and ``gate.ci`` may not declare it. What makes a
@@ -384,11 +384,16 @@ class DecisionScore:
                 f"decision {self._decision.id!r} returned no score for its own question"
             )
         levels = len(self._decision.criteria)
-        normalized = (answer.score - 1.0) / (levels - 1)
+        # Jev positions score levels at 1..levels; OpenAI and Gemini Decisions index
+        # ordered levels from 0 and return the probability-weighted mean of those indices.
+        offset = 1.0 if self._decision.provider == "typesafe" else 0.0
+        normalized = (answer.score - offset) / (levels - 1)
+        lower = offset
+        upper = offset + levels - 1
         if not 0.0 <= normalized <= 1.0:
             raise EvalError(
                 f"decision {self._decision.id!r} answered {answer.score:g}, "
-                f"which is outside the declared 1..{levels} range"
+                f"which is outside the declared {lower:g}..{upper:g} range"
             )
         return MetricResult(
             metric=self.name,
@@ -399,7 +404,12 @@ class DecisionScore:
 
     async def _ask(self, prediction: str) -> DecisionResponse:
         if self._client is None:
-            self._client = (self._client_factory or DecisionClient)()
+            provider = self._decision.provider
+            self._client = (
+                self._client_factory()
+                if self._client_factory is not None
+                else decision_client_for(provider)
+            )
         return await self._client.decide(
             model=self._decision.model,
             state=prediction,

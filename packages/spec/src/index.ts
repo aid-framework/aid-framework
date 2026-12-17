@@ -63,6 +63,7 @@ export {
   AGENT_EVAL_TARGET_MIN_VERSION,
   ALERTS_MIN_VERSION,
   COMPOSITE_STEP_KINDS,
+  DECISION_PROVIDER_MIN_VERSION,
   DEFERRED_SECTIONS,
   DEFERRED_STEP_KINDS,
   DEPLOYMENT_IMAGE_MIN_VERSION,
@@ -112,7 +113,7 @@ import { validateSpec } from './validate.js';
 export const SPEC_VERSION = '0.1';
 
 /** The newest version this build reads. Sections above this are rejected, not ignored. */
-export const SPEC_VERSION_LATEST: SpecVersion = '0.41';
+export const SPEC_VERSION_LATEST: SpecVersion = '0.42';
 
 export interface SpecCheckResult {
   /** True when no diagnostic has `error` severity. Warnings do not fail a check. */

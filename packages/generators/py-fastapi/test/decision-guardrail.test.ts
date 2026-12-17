@@ -145,12 +145,30 @@ describe('a guardrail answered by a decision', () => {
     expect(guardrails).toContain('DecisionDefinition');
     expect(guardrails).toContain('DECISIONS: dict[str, DecisionDefinition] = {');
     expect(guardrails).toContain('"topical": DecisionDefinition(');
+    expect(guardrails).toContain('provider="typesafe"');
     expect(guardrails).toContain('model="jev-1.14.0"');
     expect(guardrails).toContain('criteria=("off_topic", "product")');
+    expect(guardrails).toContain('descriptions=(');
+    expect(guardrails).toContain('("off_topic", "Anything unrelated")');
+    expect(guardrails).toContain('("product", "A question about features")');
+    expect(guardrails).toContain('on_error="block"');
     expect(guardrails).toContain('decision="topical"');
     expect(guardrails).toContain('on_decision=(("off_topic", "block"), ("product", "allow"))');
     expect(guardrails).toContain('min_confidence=0.6');
     expect(guardrails).toContain('ENGINE = GuardrailEngine(decisions=DECISIONS)');
+  });
+
+  it('emits a non-default decision provider and its model', () => {
+    const text = BASE_SPEC.replace('specVersion: "0.7"', 'specVersion: "0.42"').replace(
+      'provider: typesafe\n    model: jev-1.14.0\n    type: choice',
+      'provider: openai\n    model: gpt-6-luna\n    type: choice',
+    );
+    const { ir, plan } = buildForSpecText(text);
+
+    expect(codes(ir)).toEqual([]);
+    const guardrails = moduleAt(plan, 'app/generated/guardrails.py');
+    expect(guardrails).toContain('provider="openai"');
+    expect(guardrails).toContain('model="gpt-6-luna"');
   });
 
   it('does not copy a decision nothing asks into the wiring', () => {

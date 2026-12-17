@@ -237,6 +237,66 @@ describe('buildDeployPlan', () => {
     expect(plan.services[0]?.secrets).toContain('TYPESAFE_API_KEY');
   });
 
+  it('resolves the key belonging to each decision provider a deployment can ask', () => {
+    const { plan } = planOf({
+      specVersion: '0.42',
+      models: {
+        chat: {
+          provider: 'fake',
+          modelId: 'fake-chat',
+          capabilities: ['json-schema'],
+        },
+        embed: { provider: 'fake', modelId: 'fake-embed', capabilities: ['embeddings'] },
+      },
+      decisions: {
+        topical: {
+          provider: 'openai',
+          model: 'gpt-6-luna',
+          type: 'choice',
+          instructions: 'Is this message about our product',
+          criteria: { product: 'A question about features', off_topic: 'Anything else' },
+        },
+        scored: {
+          provider: 'gemini',
+          model: 'gemini-decision-2',
+          type: 'score',
+          instructions: 'Rate the answer',
+          criteria: ['bad', 'good'],
+        },
+      },
+      guardrails: {
+        relevance: {
+          stages: ['input'],
+          decision: 'topical',
+          onDecision: { product: 'allow', off_topic: 'block' },
+          onFail: { message: 'Out of scope.' },
+        },
+      },
+      evals: {
+        quality: {
+          target: 'pipeline:answer',
+          dataset: { source: 'inline', cases: [] },
+          metrics: [{ kind: 'decision', decision: 'scored' }],
+          gate: { maxRegression: 0.05 },
+        },
+      },
+    });
+
+    expect(plan.services[0]?.env).toContainEqual({
+      name: 'OPENAI_API_KEY',
+      secret: true,
+      from: 'decision',
+    });
+    expect(plan.services[0]?.env).toContainEqual({
+      name: 'GEMINI_API_KEY',
+      secret: true,
+      from: 'decision',
+    });
+    expect(plan.services[0]?.secrets).toEqual(
+      expect.arrayContaining(['OPENAI_API_KEY', 'GEMINI_API_KEY']),
+    );
+  });
+
   it('carries a Bedrock policy into the plan, where the module reads it', () => {
     const { plan, diagnostics } = planOf({
       specVersion: '0.11',

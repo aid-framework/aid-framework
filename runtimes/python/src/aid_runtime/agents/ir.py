@@ -81,6 +81,8 @@ _BEDROCK_PII_ENTITIES = frozenset(
     }
 )
 
+_DECISION_PROVIDERS = frozenset({"typesafe", "openai", "gemini"})
+
 _GUARDRAIL_POLICIES = frozenset(
     {
         "pii-detect",
@@ -127,6 +129,11 @@ class DecisionDefinition:
     #: answer the guardrail can read but not act on -- an unmapped label or a
     #: confidence under the floor is a policy failure and blocks regardless.
     on_error: str = "block"
+    #: Decision vendor: ``typesafe``, ``openai`` or ``gemini``.
+    provider: str = "typesafe"
+    #: Choice label -> vendor-facing description pairs, sorted by label. Empty for
+    #: score and noul decisions, which carry no description map.
+    descriptions: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -444,11 +451,20 @@ def _decision(decision_id: str, entry: Mapping[str, Any]) -> DecisionDefinition:
     keys match the TypeScript runtime, so the two never disagree about a label order.
     """
     where = f"decision {decision_id!r}"
+    provider = _str(entry.get("provider")) or "typesafe"
+    if provider not in _DECISION_PROVIDERS:
+        raise ConfigurationError(
+            f"{where} names unknown provider {provider!r}; expected one of "
+            f"{sorted(_DECISION_PROVIDERS)}"
+        )
     criteria = entry.get("criteria")
+    descriptions: tuple[tuple[str, str], ...] = ()
     if criteria is None:
         labels: tuple[str, ...] = ()
     elif isinstance(criteria, Mapping):
-        labels = tuple(sorted(str(label) for label in criteria))
+        entries = sorted((str(label), str(description)) for label, description in criteria.items())
+        labels = tuple(label for label, _description in entries)
+        descriptions = tuple(entries)
     else:
         labels = tuple(_str_list(criteria, f"{where} criteria"))
     return DecisionDefinition(
@@ -457,6 +473,8 @@ def _decision(decision_id: str, entry: Mapping[str, Any]) -> DecisionDefinition:
         instructions=_required_str(entry, "instructions", where),
         criteria=labels,
         on_error="allow" if entry.get("onError") == "allow" else "block",
+        provider=provider,
+        descriptions=descriptions,
     )
 
 

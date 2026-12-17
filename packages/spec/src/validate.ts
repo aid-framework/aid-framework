@@ -95,6 +95,7 @@ export const SUPPORTED_SPEC_VERSIONS = [
   '0.39',
   '0.40',
   '0.41',
+  '0.42',
 ] as const;
 
 export type SpecVersion = (typeof SUPPORTED_SPEC_VERSIONS)[number];
@@ -156,6 +157,19 @@ export const ROUTE_MIN_VERSION: SpecVersion = '0.9';
  * pair on both sides.
  */
 const JEV_MOVING_ALIASES: ReadonlySet<string> = new Set(['jev-latest', 'jev-preview']);
+
+/**
+ * The decision providers whose wire contract arrived in 0.42. TypeSafe AI Jev has been
+ * the decision provider since 0.6; OpenAI Decisions and Gemini Decisions are nested
+ * `provider` values, so this is a field-level gate rather than a `SECTION_MIN_VERSION`
+ * entry. The schema admits all three so a version error can name the version required.
+ */
+export const DECISION_PROVIDER_MIN_VERSION: SpecVersion = '0.42';
+
+/** Moving aliases by provider; only Jev documents aliases today. */
+const DECISION_MOVING_ALIASES: Readonly<Record<string, ReadonlySet<string>>> = {
+  typesafe: JEV_MOVING_ALIASES,
+};
 
 /**
  * The question types whose answers carry a `confidence`. `choice` and `score` do; `noul`
@@ -806,6 +820,7 @@ function scopeDiagnostics(
 
   modelCacheDiagnostics(spec, diagnostics, reported);
   providerVersionDiagnostics(spec, diagnostics, reported);
+  decisionProviderVersionDiagnostics(spec, diagnostics, reported);
   guardrailDecisionDiagnostics(spec, diagnostics, reported);
   deploymentImageDiagnostics(spec, diagnostics, reported);
   deploymentPlacementDiagnostics(spec, diagnostics, reported);
@@ -864,6 +879,44 @@ function providerVersionDiagnostics(
       }),
     );
     reported.add(JSON.stringify(['models', name, 'provider']));
+  }
+}
+
+/**
+ * Version gating for decision providers that arrived after the `decisions` section.
+ *
+ * A 0.6 document may declare TypeSafe AI Jev decisions; `openai` and `gemini` require
+ * 0.42. The schema enum admits them so this diagnostic can name the version needed
+ * instead of leaving a bare enum violation.
+ */
+function decisionProviderVersionDiagnostics(
+  spec: Record<string, unknown>,
+  diagnostics: Diagnostic[],
+  reported: Set<string>,
+): void {
+  const declared = typeof spec.specVersion === 'string' ? spec.specVersion : undefined;
+  const known =
+    declared !== undefined && (SUPPORTED_SPEC_VERSIONS as readonly string[]).includes(declared);
+  if (
+    declared === undefined ||
+    !known ||
+    specVersionAtLeast(declared, DECISION_PROVIDER_MIN_VERSION)
+  ) {
+    return;
+  }
+
+  for (const [name, raw] of Object.entries(asRecord(spec.decisions))) {
+    const provider = asRecord(raw).provider;
+    if (provider !== 'openai' && provider !== 'gemini') continue;
+    diagnostics.push(
+      errorDiagnostic({
+        code: DIAGNOSTIC_CODES.notSupported,
+        message: `'decisions.${name}.provider: ${provider}' requires specVersion ${DECISION_PROVIDER_MIN_VERSION}, but this specification declares version ${declared}`,
+        path: ['decisions', name, 'provider'],
+        hint: `set specVersion: "${DECISION_PROVIDER_MIN_VERSION}"; documents using TypeSafe AI Jev decisions are unchanged`,
+      }),
+    );
+    reported.add(JSON.stringify(['decisions', name, 'provider']));
   }
 }
 
@@ -3398,13 +3451,15 @@ function decisionMetricDiagnostics(spec: Record<string, unknown>, diagnostics: D
       }
 
       const model = typeof decision.model === 'string' ? decision.model : undefined;
-      if (model !== undefined && JEV_MOVING_ALIASES.has(model)) {
+      const provider = typeof decision.provider === 'string' ? decision.provider : 'typesafe';
+      const movingAliases = DECISION_MOVING_ALIASES[provider];
+      if (model !== undefined && movingAliases?.has(model)) {
         diagnostics.push(
           errorDiagnostic({
             code: DIAGNOSTIC_CODES.schemaViolation,
             message: `eval '${name}' scores with decision '${reference}', whose model '${model}' is a moving alias`,
             path: ['decisions', reference, 'model'],
-            hint: 'pin a Jev version such as jev-1.14.0: two runs of an eval would otherwise score two different models',
+            hint: 'pin a version such as jev-1.14.0: two runs of an eval would otherwise score two different models',
           }),
         );
       }

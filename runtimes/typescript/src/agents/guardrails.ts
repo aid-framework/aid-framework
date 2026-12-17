@@ -294,8 +294,9 @@ export interface GuardrailEngineOptions {
   /** The decisions this app's guardrails may ask, keyed by decision id. */
   readonly decisions?: ReadonlyMap<string, DecisionDefinition>;
   /**
-   * Built on first use, not at import: an app with no TypeSafe key must still boot when
-   * no request reaches a decision-backed guardrail.
+   * Built on first use, not at import: an app with no decision key must still boot when
+   * no request reaches a decision-backed guardrail. When omitted, a provider-specific
+   * client is built from each definition's provider.
    */
   readonly decisionClient?: () => DecisionAsker;
 }
@@ -304,8 +305,8 @@ export interface GuardrailEngineOptions {
 export class GuardrailEngine {
   readonly #declared: ReadonlyMap<string, GuardrailDefinition>;
   readonly #decisions: ReadonlyMap<string, DecisionDefinition>;
-  readonly #ask: () => DecisionAsker;
-  #client: DecisionAsker | undefined;
+  readonly #clientOverride: (() => DecisionAsker) | undefined;
+  readonly #clients = new Map<string, DecisionAsker>();
 
   constructor(
     guardrails?: ReadonlyMap<string, GuardrailDefinition>,
@@ -313,7 +314,7 @@ export class GuardrailEngine {
   ) {
     this.#declared = new Map(guardrails ?? []);
     this.#decisions = new Map(options.decisions ?? []);
-    this.#ask = options.decisionClient ?? (() => new DecisionClient());
+    this.#clientOverride = options.decisionClient;
   }
 
   declared(guardrailId: string): GuardrailDefinition | undefined {
@@ -555,15 +556,24 @@ export class GuardrailEngine {
         `decision ${repr(name)} maps no answer label, so no answer could be acted on`,
       );
     }
-    this.#client ??= this.#ask();
+    const provider = definition.provider ?? 'typesafe';
+    let client = this.#clients.get(provider);
+    if (client === undefined) {
+      client =
+        this.#clientOverride !== undefined
+          ? this.#clientOverride()
+          : new DecisionClient({ provider });
+      this.#clients.set(provider, client);
+    }
     const question = new DecisionQuestion({
       type: 'choice',
       instructions: definition.instructions,
       criteria: definition.criteria,
+      ...(definition.descriptions === undefined ? {} : { descriptions: definition.descriptions }),
     });
     let response: DecisionResponse;
     try {
-      response = await this.#client.decide({
+      response = await client.decide({
         model: definition.model,
         state: text,
         questions: { [name]: question },

@@ -385,6 +385,7 @@ function scoreDecisionConstant(decision: DecisionShape): string {
   const head = 'SCORE_DECISION = DecisionDefinition(';
   const args = [
     `id=${pythonString(decision.id)}`,
+    `provider=${pythonString(decision.provider)}`,
     `model=${pythonString(decision.model)}`,
     `instructions=${pythonString(decision.instructions)}`,
     `criteria=${pythonTuple(criteria.map(pythonString))}`,

@@ -47,7 +47,7 @@ Publishing takes two steps, and declaring the export is only the first. On `py-f
 
 ## Spec language
 
-The current spec language version is `0.41`.
+The current spec language version is `0.42`.
 A construct that needs a later version is reported as `spec/not-supported`, naming the version it needs, instead of being ignored.
 
 Retriever chunking strategies are all implemented in both runtimes:

@@ -22,6 +22,8 @@ from aid_runtime import (
     ProviderResponseError,
 )
 from aid_runtime.decisions import (
+    DEFAULT_GEMINI_BASE_URL,
+    DEFAULT_OPENAI_BASE_URL,
     DEFAULT_TYPESAFE_BASE_URL,
     JEV_INPUT_USD_PER_MTOK,
     DecisionClient,
@@ -362,3 +364,231 @@ async def test_a_reply_without_usage_records_no_cost(
     assert ATTRIBUTES["input_tokens"] not in record["attributes"]
     # The serving model is recorded even when the vendor omits usage.
     assert record["attributes"][ATTRIBUTES["response_model"]] == MODEL
+
+
+# --- OpenAI and Gemini Decisions ------------------------------------------------
+
+
+def test_provider_keys_are_resolved_independently() -> None:
+    assert decision_key({"OPENAI_API_KEY": "openai-key"}, provider="openai") == "openai-key"
+    assert decision_key({"GEMINI_API_KEY": "gemini-key"}, provider="gemini") == "gemini-key"
+    assert decision_key({"OPENAI_API_KEY": ""}, provider="openai") is None
+
+
+def test_provider_cost_models() -> None:
+    # OpenAI: $0.10 per million uncached input, $0.01 per million cached input.
+    assert decision_cost_usd(1_000_000, provider="openai") == pytest.approx(0.10)
+    assert decision_cost_usd(
+        1_000_000, provider="openai", cached_input_tokens=250_000
+    ) == pytest.approx(0.0775)
+    # Gemini: $0.10 per million input and no output tokens.
+    assert decision_cost_usd(1_000_000, provider="gemini") == pytest.approx(0.10)
+    assert decision_cost_usd(None, provider="openai") == 0.0
+
+
+def test_question_descriptions_are_validated_for_choice_only() -> None:
+    question = DecisionQuestion(
+        type="choice",
+        instructions="Which team",
+        criteria=("billing", "technical"),
+        descriptions={"billing": "Money", "technical": "Product"},
+    )
+    assert question.descriptions == {"billing": "Money", "technical": "Product"}
+    with pytest.raises(ConfigurationError, match="only supported for a choice"):
+        DecisionQuestion(
+            type="score",
+            instructions="Rate",
+            criteria=("bad", "good"),
+            descriptions={"bad": "Bad"},
+        )
+    with pytest.raises(ConfigurationError, match="unknown criteria"):
+        DecisionQuestion(
+            type="choice",
+            instructions="Which team",
+            criteria=("billing", "technical"),
+            descriptions={"other": "Unknown"},
+        )
+
+
+@pytest.mark.asyncio
+async def test_openai_choice_round_trip_uses_the_decisions_wire() -> None:
+    recorder = Recorder(
+        httpx.Response(
+            200,
+            json={
+                "answers": [
+                    {
+                        "type": "choice",
+                        "name": "triage",
+                        "choice": "billing",
+                        "confidence": 0.91,
+                        "probabilities": [
+                            {"value": "billing", "probability": 0.91},
+                            {"value": "technical", "probability": 0.09},
+                        ],
+                    }
+                ],
+                "usage": {
+                    "input_tokens": 1_000_000,
+                    "input_tokens_details": {"cached_tokens": 250_000},
+                    "output_tokens": 0,
+                },
+            },
+        )
+    )
+    client = _client(recorder, provider="openai")
+    response = await client.decide(
+        model="gpt-6-luna",
+        state={"message": "I was charged twice"},
+        questions={
+            "triage": DecisionQuestion(
+                type="choice",
+                instructions="Which team should handle this",
+                criteria=("billing", "technical"),
+                descriptions={"billing": "Money", "technical": "Product"},
+            )
+        },
+    )
+
+    request = recorder.requests[0]
+    assert str(request.url) == f"{DEFAULT_OPENAI_BASE_URL}/decisions"
+    assert request.headers["authorization"] == f"Bearer {API_KEY}"
+    assert "x-goog-api-key" not in request.headers
+    assert recorder.payloads[0] == {
+        "model": "gpt-6-luna",
+        "input": [
+            {
+                "role": "user",
+                "content": [{"type": "input_json", "data": {"message": "I was charged twice"}}],
+            }
+        ],
+        "questions": [
+            {
+                "type": "choice",
+                "name": "triage",
+                "instructions": "Which team should handle this",
+                "choices": [
+                    {"value": "billing", "description": "Money"},
+                    {"value": "technical", "description": "Product"},
+                ],
+            }
+        ],
+    }
+    answer = response.answers["triage"]
+    assert answer.type == "choice"
+    assert answer.choice == "billing"
+    assert answer.confidence == 0.91
+    assert answer.probabilities == {"billing": 0.91, "technical": 0.09}
+    # OpenAI's Decisions response need not echo a model; the requested pinned id is kept.
+    assert response.model == "gpt-6-luna"
+    assert response.input_tokens == 1_000_000
+    assert response.cached_input_tokens == 250_000
+    assert response.output_tokens == 0
+
+
+@pytest.mark.asyncio
+async def test_openai_predicate_maps_to_noul_and_a_refusal_raises() -> None:
+    recorder = Recorder(
+        httpx.Response(
+            200,
+            json={
+                "model": "gpt-6-luna",
+                "answers": [{"type": "predicate", "name": "urgent", "probability": 0.12}],
+            },
+        ),
+        httpx.Response(
+            200,
+            json={
+                "model": "gpt-6-luna",
+                "answers": [
+                    {
+                        "type": "refusal",
+                        "name": "urgent",
+                        "refusal": "Cannot judge this input",
+                    }
+                ],
+            },
+        ),
+    )
+    client = _client(recorder, provider="openai")
+    question = {"urgent": DecisionQuestion(type="noul", instructions="Is it urgent")}
+    response = await client.decide(model="gpt-6-luna", state="x", questions=question)
+
+    assert recorder.payloads[0]["questions"] == [
+        {"type": "predicate", "name": "urgent", "instructions": "Is it urgent"}
+    ]
+    assert response.answers["urgent"].type == "noul"
+    assert response.answers["urgent"].noul == 0.12
+    with pytest.raises(ProviderResponseError, match="refused the question"):
+        await client.decide(model="gpt-6-luna", state="x", questions=question)
+
+
+@pytest.mark.asyncio
+async def test_gemini_choice_and_noul_round_trip_use_the_decisions_wire() -> None:
+    recorder = Recorder(
+        httpx.Response(
+            200,
+            json={
+                "answers": {
+                    "triage": {
+                        "type": "choice",
+                        "choice": "billing",
+                        "confidence": 0.8,
+                        "probabilities": {"billing": 0.8, "technical": 0.2},
+                    },
+                    "urgent": {"type": "noul", "noul": 0.3, "confidence": 0.7},
+                },
+                "usage": {"total_input_tokens": 1000, "total_output_tokens": 0},
+            },
+        )
+    )
+    client = _client(recorder, provider="gemini")
+    response = await client.decide(
+        model="gemini-decision-2",
+        state={"message": "I was charged twice"},
+        questions={
+            "triage": DecisionQuestion(
+                type="choice",
+                instructions="Which team should handle this",
+                criteria=("technical", "billing"),
+                descriptions={"billing": "Money", "technical": "Product"},
+            ),
+            "urgent": DecisionQuestion(type="noul", instructions="Is it urgent"),
+        },
+    )
+
+    request = recorder.requests[0]
+    assert str(request.url) == f"{DEFAULT_GEMINI_BASE_URL}/v1beta/decisions"
+    assert request.headers["x-goog-api-key"] == API_KEY
+    assert "authorization" not in request.headers
+    assert recorder.payloads[0] == {
+        "model": "gemini-decision-2",
+        "input": [{"type": "text", "text": '{"message":"I was charged twice"}'}],
+        "questions": {
+            "triage": {
+                "type": "choice",
+                "instructions": "Which team should handle this",
+                "criteria": {"billing": "Money", "technical": "Product"},
+            },
+            "urgent": {"type": "noul", "instructions": "Is it urgent"},
+        },
+    }
+    assert response.model == "gemini-decision-2"
+    assert response.answers["triage"].choice == "billing"
+    assert response.answers["triage"].probabilities == {"billing": 0.8, "technical": 0.2}
+    # Gemini may include a confidence on noul; it is preserved rather than rejected.
+    assert response.answers["urgent"].noul == 0.3
+    assert response.answers["urgent"].confidence == 0.7
+    assert response.input_tokens == 1000
+    assert response.output_tokens == 0
+
+
+@pytest.mark.asyncio
+async def test_gemini_rejects_a_question_key_the_api_cannot_accept() -> None:
+    client = _client(Recorder(), provider="gemini")
+    with pytest.raises(ConfigurationError, match="question key"):
+        await client.decide(
+            model="gemini-decision-2",
+            state="x",
+            questions={"bad key": DecisionQuestion(type="noul", instructions="Is it urgent")},
+        )
