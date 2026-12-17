@@ -178,12 +178,12 @@ def test_record_cost_does_not_clear_an_alias_it_was_not_given() -> None:
 def test_a_failing_call_is_recorded_exactly_once_on_the_span() -> None:
     tracer, exporter = _recording_tracer()
 
-    with pytest.raises(BoomError, match="boom"), llm_span(model="m", provider="p", tracer=tracer):
+    def _raise_boom() -> None:
         raise BoomError("boom")
 
-    # CodeQL reports the rest of this test as unreachable, because the `raise` above is
-    # the last statement in the `with` block. It runs: `pytest.raises` catches that
-    # exception, and these assertions prove the span recorded it exactly once.
+    with pytest.raises(BoomError, match="boom"), llm_span(model="m", provider="p", tracer=tracer):
+        _raise_boom()
+
     (recorded,) = exporter.get_finished_spans()
     assert recorded.status.status_code is StatusCode.ERROR
     assert recorded.status.description == "boom"

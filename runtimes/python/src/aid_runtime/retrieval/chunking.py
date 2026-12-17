@@ -118,14 +118,16 @@ class Chunker(Protocol):
     """Splits a document into chunks, deterministically."""
 
     @property
-    def strategy(self) -> ChunkingStrategy: ...
+    def strategy(self) -> ChunkingStrategy:
+        raise NotImplementedError
 
     @property
     def usage(self) -> TokenUsage:
         """Tokens the chunker itself spent. Non-zero only for a semantic boundary pass."""
-        ...
+        raise NotImplementedError
 
-    async def chunk(self, document: SourceDocument) -> tuple[Chunk, ...]: ...
+    async def chunk(self, document: SourceDocument) -> tuple[Chunk, ...]:
+        raise NotImplementedError
 
 
 class _SizeChunker(abc.ABC):
@@ -139,7 +141,8 @@ class _SizeChunker(abc.ABC):
 
     @property
     @abc.abstractmethod
-    def strategy(self) -> ChunkingStrategy: ...
+    def strategy(self) -> ChunkingStrategy:
+        raise NotImplementedError
 
     @property
     def usage(self) -> TokenUsage:

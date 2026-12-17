@@ -171,7 +171,8 @@ class RetrieverSeam(Protocol):
     name, and binding the result is all it adds.
     """
 
-    async def retrieve(self, query: str, *, top_k: int | None = None) -> RetrievalResult: ...
+    async def retrieve(self, query: str, *, top_k: int | None = None) -> RetrievalResult:
+        raise NotImplementedError
 
 
 def retrieve_step(

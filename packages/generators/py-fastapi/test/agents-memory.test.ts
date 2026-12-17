@@ -818,6 +818,11 @@ describe('a spec with no agent and no memory', () => {
  * Two digests were then re-baselined individually -- `guardrails.py` by L5c and `gateway/models.py`
  * when a second network provider adapter arrived -- each for a prose-only change and each
  * recorded at the file it moved rather than by widening `DECLARATION_ONLY`.
+ *
+ * `contracts/lookup_customer.py` was re-baselined when the tool contract stopped emitting a
+ * bare `...` body: GitHub Code Quality reports that expression as an ineffectual statement, so
+ * the emitter now writes `raise NotImplementedError` instead. The signature and docstring are
+ * unchanged; only that placeholder line moved.
  */
 describe('the pre-P7b example', () => {
   const FIXTURE = join(REPO_ROOT, 'packages/generators/py-fastapi/test/fixtures/p7a');
@@ -833,7 +838,7 @@ describe('the pre-P7b example', () => {
    * `observability.py` reports the *target's* declared capability set, not the spec's -- it
    * already named `embeddings` and `rerank` for an example that uses neither. Widening the
    * declaration therefore rewrites it for every spec, including this one, and no emitter
-   * change can avoid that. Every other file in the tier is held to the old bytes.
+   * change can avoid that. Every other file in the tier is held to its recorded digest.
    *
    * That pin is still at its pre-rename value, and every re-baseline since has left it alone for
    * a reason unrelated to any emitter: it is deliberately not re-recorded, so the exclusion keeps

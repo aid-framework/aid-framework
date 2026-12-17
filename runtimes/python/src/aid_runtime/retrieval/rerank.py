@@ -62,7 +62,8 @@ class Reranker(Protocol):
     """Reorder candidates for a query, deterministically."""
 
     @property
-    def name(self) -> str: ...
+    def name(self) -> str:
+        raise NotImplementedError
 
     async def rerank(
         self,
@@ -70,7 +71,8 @@ class Reranker(Protocol):
         items: Sequence[RetrievedItem],
         *,
         top_n: int,
-    ) -> tuple[RetrievedItem, ...]: ...
+    ) -> tuple[RetrievedItem, ...]:
+        raise NotImplementedError
 
 
 class LexicalReranker:

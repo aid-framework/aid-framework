@@ -126,7 +126,7 @@ export function emitToolContract(tool: ToolShape): EmittedFile {
       '',
       `${INDENT}async def ${method}(self, ctx: ToolContext, req: ${request}) -> ${response}:`,
       pythonDoc('Run the tool. Raise any exception to fail the pipeline step.', INDENT + INDENT),
-      `${INDENT}${INDENT}...`,
+      `${INDENT}${INDENT}raise NotImplementedError`,
     ].join('\n'),
   ]);
 

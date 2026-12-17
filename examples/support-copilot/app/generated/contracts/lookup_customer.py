@@ -20,4 +20,4 @@ class LookupCustomerTool(Protocol):
     async def __call__(self, ctx: ToolContext, req: Ticket) -> Customer:
         """Run the tool. Raise any exception to fail the pipeline step."""
 
-        ...
+        raise NotImplementedError

@@ -317,7 +317,8 @@ class DecisionAsker(Protocol):
         state: Any,
         questions: Mapping[str, DecisionQuestion],
         reproducible: bool = False,
-    ) -> DecisionResponse: ...
+    ) -> DecisionResponse:
+        raise NotImplementedError
 
 
 class GuardrailEngine:

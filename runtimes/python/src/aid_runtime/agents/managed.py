@@ -203,7 +203,8 @@ class GuardrailOutcome:
 class GuardrailClient(Protocol):
     """The one call the engine makes, so a test double need not sign anything."""
 
-    async def apply(self, *, source: str, text: str) -> GuardrailOutcome: ...
+    async def apply(self, *, source: str, text: str) -> GuardrailOutcome:
+        raise NotImplementedError
 
 
 class BedrockGuardrailClient:

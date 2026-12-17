@@ -20,4 +20,4 @@ class IssueRefundTool(Protocol):
     async def __call__(self, ctx: ToolContext, req: Refund) -> RefundReceipt:
         """Run the tool. Raise any exception to fail the pipeline step."""
 
-        ...
+        raise NotImplementedError
