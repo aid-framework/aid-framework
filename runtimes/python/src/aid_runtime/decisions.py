@@ -612,12 +612,7 @@ def decision_client_for(provider: str = "typesafe") -> DecisionClient:
 def _openai_input(state: str | Mapping[str, Any] | Sequence[Any]) -> Any:
     if isinstance(state, str):
         return state
-    if isinstance(state, Mapping):
-        data: Any = dict(state)
-    elif isinstance(state, Sequence):
-        data = list(state)
-    else:
-        data = state
+    data: Any = dict(state) if isinstance(state, Mapping) else list(state)
     if isinstance(data, (dict, list)):
         return [{"role": "user", "content": [{"type": "input_json", "data": data}]}]
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"), default=str)
