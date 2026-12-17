@@ -51,11 +51,11 @@ class MemoryStore(Protocol):
 
     async def read(self, *, scope: str, key: str) -> tuple[str, ...]:
         """Every value recorded for ``(scope, key)``, oldest first."""
-        ...
+        raise NotImplementedError
 
     async def append(self, *, scope: str, key: str, value: str) -> None:
         """Record one value. Append-only is what makes replay deterministic."""
-        ...
+        raise NotImplementedError
 
 
 class InProcessMemoryStore:

@@ -635,16 +635,20 @@ class GuardrailEvent(Protocol):
     """
 
     @property
-    def guardrail(self) -> str: ...
+    def guardrail(self) -> str:
+        raise NotImplementedError
 
     @property
-    def stage(self) -> str: ...
+    def stage(self) -> str:
+        raise NotImplementedError
 
     @property
-    def action(self) -> str: ...
+    def action(self) -> str:
+        raise NotImplementedError
 
     @property
-    def policies(self) -> Sequence[str]: ...
+    def policies(self) -> Sequence[str]:
+        raise NotImplementedError
 
 
 def record_guardrail(span: Span, record: GuardrailEvent) -> None:

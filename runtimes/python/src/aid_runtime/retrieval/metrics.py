@@ -74,12 +74,15 @@ class RetrievalMetric(Protocol):
     """
 
     @property
-    def name(self) -> str: ...
+    def name(self) -> str:
+        raise NotImplementedError
 
     @property
-    def deterministic(self) -> bool: ...
+    def deterministic(self) -> bool:
+        raise NotImplementedError
 
-    async def score(self, case: RetrievalCase, retrieved: RetrievalResult) -> MetricResult: ...
+    async def score(self, case: RetrievalCase, retrieved: RetrievalResult) -> MetricResult:
+        raise NotImplementedError
 
 
 class RecallAtK:

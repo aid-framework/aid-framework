@@ -90,11 +90,14 @@ class Connector(Protocol):
     """A source that yields documents in a deterministic order."""
 
     @property
-    def kind(self) -> SourceKind: ...
+    def kind(self) -> SourceKind:
+        raise NotImplementedError
 
-    async def documents(self) -> tuple[SourceDocument, ...]: ...
+    async def documents(self) -> tuple[SourceDocument, ...]:
+        raise NotImplementedError
 
-    async def aclose(self) -> None: ...
+    async def aclose(self) -> None:
+        raise NotImplementedError
 
 
 class FileConnector:

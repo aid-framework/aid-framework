@@ -74,15 +74,17 @@ class VectorStore(Protocol):
     """
 
     @property
-    def kind(self) -> StoreKind: ...
+    def kind(self) -> StoreKind:
+        raise NotImplementedError
 
     async def upsert(self, records: Sequence[StoreRecord]) -> int:
         """Write records, keyed by ``chunk_id``. Returns the number written."""
-        ...
+        raise NotImplementedError
 
     async def search(
         self, vector: Sequence[float], *, top_k: int, metric: DistanceMetric
-    ) -> tuple[SearchHit, ...]: ...
+    ) -> tuple[SearchHit, ...]:
+        raise NotImplementedError
 
     async def corpus(self) -> tuple[StoreRecord, ...]:
         """Every stored record.
@@ -90,7 +92,7 @@ class VectorStore(Protocol):
         Exists for the lexical half of hybrid search, and for assertions about a
         store's contents after re-ingest.
         """
-        ...
+        raise NotImplementedError
 
     async def chunk_ids(self) -> tuple[str, ...]:
         """Every stored chunk id, sorted.
@@ -107,7 +109,8 @@ class VectorStore(Protocol):
         source may name a chunk another run already removed.
         """
 
-    async def aclose(self) -> None: ...
+    async def aclose(self) -> None:
+        raise NotImplementedError
 
 
 class InMemoryVectorStore:
