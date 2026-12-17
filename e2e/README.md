@@ -28,6 +28,140 @@ Floci is not an official AWS product; there is no official emulator for ECS, ALB
 Secrets Manager. Postgres is the official container and the generated app installs the
 published runtime from PyPI exactly as a normal build does.
 
+## Architecture
+
+Each scenario runs on its own Docker bridge network, `aid-e2e-<scenario>`, with fixed host
+ports so the `standard` and `enterprise` matrix jobs can run side by side on a runner.
+
+```mermaid
+flowchart TB
+  subgraph Host["CI runner or local machine"]
+    Steps["e2e-aws workflow steps<br/>generate, build, init, plan, apply"]
+    Verify["verify.mjs<br/>infra + live assertions"]
+  end
+
+  subgraph Bridge["aid-e2e-scenario Docker bridge (10.21.0.0/16 or 10.22.0.0/16)"]
+    Floci["Floci container<br/>AWS API :4566, ALB data plane :80"]
+    Mock["Mock HTTPS sidecar<br/>api.openai.com and login.example.com :443"]
+    Postgres["Postgres container<br/>network alias postgres :5432"]
+    App["Generated app task container<br/>FastAPI :8080, started by Floci ECS"]
+  end
+
+  Steps -->|"aid infra plan/apply via AWS_ENDPOINT_URL"| Floci
+  Steps -->|"docker build, secrets, teardown"| Bridge
+  Verify -->|"ECS, ELBv2, Logs API on API_PORT"| Floci
+  Verify -->|"Host header + ALB_PORT"| Floci
+  Verify -->|"stats/reset on MOCK_PORT"| Mock
+  Verify -->|"psql for enterprise"| Postgres
+  Floci -->|"starts task from local image"| App
+  Floci -->|"ALB target group forward"| App
+  App -->|"HTTPS completions, injected bearer key"| Mock
+  App -->|"OIDC discovery and JWKS"| Mock
+  App -->|"agent state and checkpoints"| Postgres
+```
+
+The app container is created by Floci's ECS emulation from the task definition OpenTofu
+applied. Floci attaches it to the per-run network set by
+`FLOCI_SERVICES_ECS_DOCKER_NETWORK`, so the generated app reaches the mock provider through
+the Docker DNS aliases `api.openai.com` and `login.example.com`, and the enterprise app
+reaches Postgres through the `postgres` alias. The ALB listener inside Floci publishes host
+port 80 to the runner's loopback ALB port; requests carry the load balancer hostname in the
+`Host` header so Floci selects the right listener.
+
+### Provisioned AWS resources
+
+The generated environment root (`infra/envs/dev`) consumes the generated modules plus the
+app-owned `deploy.auto.tfvars.json` and the harness-written `e2e.auto.tfvars.json`. The
+applied OpenTofu state contains:
+
+| Area | Resources | Scenario differences |
+| --- | --- | --- |
+| VPC | `aws_vpc.this`, two public and two private `aws_subnet`s, `aws_internet_gateway.this`, `aws_eip.nat`, `aws_nat_gateway.this`, route tables and associations | Standard VPC `10.21.0.0/16`; enterprise `10.22.0.0/16` |
+| Security groups | `alb` and `task` security groups; ALB ingress from `0.0.0.0/0` or declared CIDRs on port 80; task ingress only from the ALB group on 8080; task egress `0.0.0.0/0` or declared HTTPS/443, DNS/53 and the emulated database subnet | Enterprise uses internal ALB admitting `10.0.0.0/8` and declared-only egress |
+| Load balancer | `aws_lb.this` (application), HTTP `aws_lb_listener.http` on port 80, path rules for `/respond` and `/agents/*`, `aws_lb_target_group.service` (IP target, HTTP 8080, health check `/healthz` 200-499), default fixed-response 404 `no route` | Enterprise sets `internal = true`; both templates generate the `/agents/*` rule because both include agents |
+| ECS | `aws_ecs_cluster.this`, `aws_ecs_task_definition.service` (Fargate/awsvpc, 512 CPU, 1024 memory, one `app` container on 8080), `aws_ecs_service.service` (desired 1, attached to the target group) | Same sizing in both |
+| Task inputs | Literal `SSL_CERT_FILE=/srv/app/e2e-ca.pem`; Secrets Manager ARNs for the template's secret names; `awslogs` driver to the service log group; task and execution roles plus the execution secret-read policy | Standard: `OPENAI_API_KEY`. Enterprise: `AID_CHECKPOINT_KEY`, `DATABASE_URL`, `OPENAI_API_KEY` |
+| Observability | `aws_cloudwatch_log_group.service` with 30-day retention; enterprise adds `aws_cloudwatch_log_group.audit` at `/aid/<namespace>/<name>/audit` with 400-day retention | Audit group only in enterprise |
+| Secrets Manager | Harness creates `aid-e2e/<scenario>/<secret>` in Floci and passes only the returned ARNs through `secret_arns` | Secret values never enter the task definition or OpenTofu state |
+
+The generated app image is built from the project's own `app/generated/Dockerfile`, runs
+as its non-root `aid` user, and contains no secret value. The throwaway test CA is copied
+into the project as `app/e2e-ca.pem` so the image trusts the mock sidecar, and the task
+environment points `SSL_CERT_FILE` at the same path. The harness image for the mock sidecar
+is built separately from `e2e/mock/`.
+
+### Mock AWS cloud and mock apps
+
+`start-aws-mock-cloud` starts the per-run bridge, an optional Postgres container, the mock
+HTTPS sidecar and Floci:
+
+- **Floci** (`floci/floci:2.7.0`) runs the AWS control plane on container port 4566 and the
+  ALB data plane on port 80, mounted with the host Docker socket so ECS tasks and VPC
+  backing networks are real Docker containers. Storage is in-memory and removed when the
+  container exits.
+- **Postgres** (`postgres:16-alpine`) runs only when `has_database=true` (enterprise), with
+  database/user `aid`, health-checked before use, and the `postgres` network alias.
+- **Mock HTTPS sidecar** (`e2e/mock`) is the local test double for both external
+  dependencies of the generated app. It serves:
+  - `POST /v1/chat/completions` with a timing-safe bearer check against the same
+    `OPENAI_API_KEY` injected into the task; deterministic pipeline answers, an optional
+    PII answer for `[E2E_PII_OUTPUT]`, and an `apply_change` tool-call response for agent
+    requests. It counts requests, auth failures, pipeline/agent calls and tool results.
+  - `GET /.well-known/openid-configuration` and `GET /.well-known/jwks.json` for the
+    enterprise OIDC issuer `https://login.example.com`, published from the throwaway RSA
+    key pair written to `<workdir>/keys` (0600) and shared with `verify.mjs` for minting
+    test tokens.
+  - `GET /healthz`, `GET /_e2e/stats` and `POST /_e2e/reset` for readiness and assertions.
+  Its certificate is signed by the run's throwaway CA with SANs for `api.openai.com`,
+  `login.example.com`, `localhost` and `127.0.0.1`; only the host control port is bound to
+  `127.0.0.1`, while task containers reach port 443 through the network aliases.
+
+### Sequence flow
+
+```mermaid
+sequenceDiagram
+  participant CI as e2e-aws workflow
+  participant Project as Generated project
+  participant Docker as Docker daemon
+  participant Floci as Floci
+  participant App as App task container
+  participant Mock as Mock OpenAI/OIDC sidecar
+  participant PG as Postgres
+
+  CI->>Project: aid init --template, patch spec CA env, aid gen, overlay, gen --check, infra gen
+  CI->>Docker: docker build app image from generated Dockerfile
+  CI->>Docker: start bridge network, Postgres (enterprise), mock sidecar, Floci
+  CI->>Floci: CreateSecret over Floci API (values streamed on stdin)
+  CI->>Project: write e2e.auto.tfvars.json (image tag, secret ARNs, flags)
+  CI->>Floci: tofu init, aid infra plan, aid infra apply via AWS_ENDPOINT_URL
+  Floci->>Floci: create VPC, subnets, ALB, ECS cluster/service, IAM and log groups
+  Floci->>App: launch task from local image, inject secret ARNs and SSL_CERT_FILE
+  App->>PG: connect to postgres:5432 for checkpoint/run state (enterprise)
+  CI->>Floci: verify ECS service RUNNING, target healthy, log groups exist
+  CI->>Floci: ALB requests with Host header on ALB_PORT
+  Floci->>App: forward /respond and /agents/* to target port 8080
+  App->>Mock: HTTPS completions with injected bearer key
+  App->>Mock: fetch OIDC discovery and JWKS (enterprise)
+  Mock-->>App: deterministic answer, tool call, or JWKS
+  App-->>CI: guarded response, OIDC 401/403, or checkpointed run
+  CI->>Mock: read/reset request counters
+  CI->>PG: psql assertions on stored runs, nonces and tool side effects
+  CI->>Docker: always remove scenario containers, network, task containers, images and workdir
+```
+
+### Port and matrix map
+
+| Input | `standard` | `enterprise` |
+| --- | --- | --- |
+| Template / deployment | `standard` / `api` | `enterprise` / `prod` |
+| Floci API host port | 14566 | 24566 |
+| Floci ALB host port | 18080 | 28080 |
+| Mock HTTPS host port | 18443 | 28443 |
+| VPC CIDR | `10.21.0.0/16` | `10.22.0.0/16` |
+| Database | none | Postgres container |
+| ALB visibility / egress | public / unrestricted | internal `10.0.0.0/8` / declared-only |
+| Audit log group | none | 400-day retention |
+
 ## Scenarios
 
 - **standard**: the public `standard` template. Proves the Docker image runs as a non-root
