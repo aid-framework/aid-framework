@@ -7,6 +7,9 @@
 [![generator-ts-vercel](https://img.shields.io/npm/v/@aid-framework/generator-ts-vercel?label=generator-ts-vercel&logo=npm&color=cb3837)](https://www.npmjs.com/package/@aid-framework/generator-ts-vercel)
 [![cli](https://img.shields.io/npm/v/@aid-framework/cli?label=cli&logo=npm&color=cb3837)](https://www.npmjs.com/package/@aid-framework/cli)
 [![runtime](https://img.shields.io/npm/v/@aid-framework/runtime?label=runtime&logo=npm&color=cb3837)](https://www.npmjs.com/package/@aid-framework/runtime)
+[![trace-provider-s3](https://img.shields.io/npm/v/@aid-framework/trace-provider-s3?label=trace-provider-s3&logo=npm&color=cb3837)](https://www.npmjs.com/package/@aid-framework/trace-provider-s3)
+[![trace-provider-gcs](https://img.shields.io/npm/v/@aid-framework/trace-provider-gcs?label=trace-provider-gcs&logo=npm&color=cb3837)](https://www.npmjs.com/package/@aid-framework/trace-provider-gcs)
+[![trace-provider-azure](https://img.shields.io/npm/v/@aid-framework/trace-provider-azure?label=trace-provider-azure&logo=npm&color=cb3837)](https://www.npmjs.com/package/@aid-framework/trace-provider-azure)
 [![aid-runtime-python](https://img.shields.io/pypi/v/aid-runtime-python?label=aid-runtime-python&logo=pypi&color=3775a9)](https://pypi.org/project/aid-runtime-python/)
 
 **AID** (AI Development Framework) lets you *declare* an AI application once — models, prompts, tools,
