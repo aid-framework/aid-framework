@@ -9,7 +9,8 @@
  *
  * Two formats, both already written by existing tooling, and nothing invented here:
  *
- * - `*.jsonl` -- the runtime's trace sink, the same files `aid cost` and `aid trace` read.
+ * - `*.jsonl` / `*.jsonl.gz` -- the runtime's trace sink or a checked archive segment, the
+ *   same files `aid cost` and `aid trace` read.
  * - `*.baseline.json` -- the recorded baseline `aid eval --baseline` writes, the same file
  *   `aid eval --compare` reads back. The suffix is what distinguishes it from a trace
  *   file, since both live in the deployment's directory.
@@ -62,6 +63,8 @@ export interface DeploymentReport {
   readonly skipped: number;
   /** Files that existed but could not be read. */
   readonly unreadable: number;
+  /** Legacy files read without a manifest beside archive segments. */
+  readonly unverified: readonly string[];
 }
 
 /** A `*.baseline.json` that exists but is not a recorded baseline. */
@@ -169,6 +172,7 @@ function readDeployment(
     baselines,
     skipped: traces.skipped,
     unreadable: traces.unreadable,
+    unverified: traces.unverified,
   };
 
   return { report, bad };

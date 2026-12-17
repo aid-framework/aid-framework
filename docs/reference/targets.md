@@ -24,6 +24,7 @@ A declared capability is a promise: there is an emitter for it, the target's run
 | `rerank` | yes | yes |
 | `streaming` | yes | yes |
 | `tool-calling` | yes | yes |
+| `trace-archive` | yes | no |
 
 ## Manifests
 
@@ -34,7 +35,7 @@ A declared capability is a promise: there is an emitter for it, the target's run
 | Package | `@aid-framework/generator-py-fastapi` |
 | Manifest format | `1` |
 | IR range | `^0.7.0` |
-| Capabilities | `http-trigger`, `json-schema`, `streaming`, `tool-calling`, `otel`, `embeddings`, `rerank`, `guardrails`, `agents`, `cursor-memory`, `metrics`, `agent-evals` |
+| Capabilities | `http-trigger`, `json-schema`, `streaming`, `tool-calling`, `otel`, `embeddings`, `rerank`, `guardrails`, `agents`, `cursor-memory`, `metrics`, `trace-archive`, `agent-evals` |
 | Emits against | `structuredOutput`: `pydantic`; `tracing`: `otel-genai` |
 | Output root | `app` |
 | Generated directory | `app/generated` |

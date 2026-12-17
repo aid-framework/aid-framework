@@ -13,6 +13,8 @@ import { catalogModel } from '../catalog/index.js';
 import { IR_DIAGNOSTIC_CODES, type IrDiagnostic } from '../diagnostics.js';
 import { canonicalJson } from '../serialize.js';
 import {
+  DEFAULT_ARCHIVE_SAMPLE_RATE,
+  DEFAULT_CONTENT_MAX_CHARS,
   DEFAULT_MAX_CONTEXT_TOKENS,
   DEFAULT_OBSERVABILITY,
   DEFAULT_RUNTIME,
@@ -77,6 +79,9 @@ function normalizeObservability(
   inherited: readonly string[],
 ): ObservabilityShape {
   const feedback = raw?.feedback;
+  const archive = raw?.archive;
+  const contentMaxChars =
+    raw?.contentMaxChars ?? (raw?.content === 'redacted' ? DEFAULT_CONTENT_MAX_CHARS : undefined);
   return {
     trace: raw?.trace ?? DEFAULT_OBSERVABILITY.trace,
     redact: [...(raw?.redact ?? inherited)],
@@ -90,6 +95,21 @@ function normalizeObservability(
       ? {}
       : { metricsEndpointEnv: raw.metricsEndpointEnv }),
     ...(raw?.metricsHeadersEnv === undefined ? {} : { metricsHeadersEnv: raw.metricsHeadersEnv }),
+    ...(raw?.content === undefined ? {} : { content: raw.content }),
+    ...(contentMaxChars === undefined ? {} : { contentMaxChars }),
+    ...(archive === undefined
+      ? {}
+      : {
+          archive: {
+            kind: archive.kind,
+            uriEnv: archive.uriEnv,
+            sampleRate: archive.sampleRate ?? DEFAULT_ARCHIVE_SAMPLE_RATE,
+            ...(archive.managed === undefined ? {} : { managed: archive.managed }),
+            ...(archive.retentionDays === undefined
+              ? {}
+              : { retentionDays: archive.retentionDays }),
+          },
+        }),
     // A feedback intake carries no default this layer can materialize: whether a store
     // persists and how long it is kept are the declaration itself, so the block is carried
     // through as written rather than filled in.

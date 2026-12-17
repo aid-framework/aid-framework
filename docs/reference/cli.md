@@ -269,7 +269,7 @@ aid cost [dir] [--since <date>] [--budget <usd>] | cost --estimate [--spec <file
 inspect a traced run, or export runs as a dataset an eval can read
 
 ```sh
-aid trace [run | export] [--dir <dir>] [--all] [--dataset <name>] [--from <dir>] [--filter agent=<id>] [--spec <path>] [--version <v>] [--out <path>] [--force]
+aid trace [run | export | pull] [--dir <dir>] [--all] [--dataset <name>] [--from <dir|uri>] [--to <dir>] [--since <date>] [--until <date>] [--sample <rate>] [--seed <s>] [--limit <n>] [--allow-truncated] [--verify] [--filter agent=<id>] [--spec <path>] [--version <v>] [--out <path>] [--force]
 ```
 
 | Option | Description |
@@ -277,7 +277,17 @@ aid trace [run | export] [--dir <dir>] [--all] [--dataset <name>] [--from <dir>]
 | `--dir <dir>` | the trace directory to read (default: $AID_TRACE_DIR) |
 | `--all` | print every run in the directory, not just the run list |
 | `--dataset <name>` | export: the dataset name, which becomes datasets/&lt;name&gt;.json |
-| `--from <dir>` | export: the trace directory to read (same as --dir) |
+| `--from <dir\|uri>` | export: the trace directory to read (same as --dir); pull: the archive source path or URI |
+| `--to <dir>` | pull: the flat local directory to write segments and manifests into |
+| `--since <date>` | export/pull: select runs/segments overlapping this instant |
+| `--until <date>` | export/pull: select runs/segments overlapping this instant |
+| `--sample <rate>` | export: deterministically sample runs (0 &lt; rate &lt;= 1) |
+| `--seed <string>` | export: seed mixed into the run sampling hash |
+| `--limit <n>` | export/pull: bound the number of newest selected runs/segments |
+| `--allow-truncated` | export: allow cases whose captured input/output was truncated (tagged truncated) |
+| `--verify` | pull: verify checksums and record schema (default) |
+| `--no-verify` | pull: skip checksum and record schema verification |
+| `--decompress` | pull: also write plain .jsonl companions for pulled segments |
 | `--filter <agent-id>` | export: only export runs whose agent span names this agent |
 | `--spec <path>` | export: the spec whose redaction policy governs it (default: app/app.spec.yaml) |
 | `--version <v>` | export: the dataset version (default: 1) |

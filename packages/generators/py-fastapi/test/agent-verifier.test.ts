@@ -42,10 +42,10 @@ const IDENTITY = {
  * gets the check, because one app has one `current_principal`.
  */
 function verifyingSpecText(): string {
-  const text = exampleSpecText().replace(
-    /^specVersion: "[^"]*"$/m,
-    `specVersion: "${GENERATED_VERIFIER_VERSION}"`,
-  );
+  const text = exampleSpecText()
+    .replace(/^observability:\n(?:(?: {2}| {4}).*\n)*\n?/m, '')
+    .replace(/\n {4}# Who verifies[\s\S]*?\n {4}identity:\n(?: {6}.*\n)+/m, '\n')
+    .replace(/^specVersion: "[^"]*"$/m, `specVersion: "${GENERATED_VERIFIER_VERSION}"`);
   if (!text.includes(`specVersion: "${GENERATED_VERIFIER_VERSION}"`)) {
     throw new Error('the example does not declare a replaceable specVersion');
   }

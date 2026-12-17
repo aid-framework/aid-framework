@@ -355,13 +355,30 @@ export const COMMANDS: readonly Command[] = [
     name: 'trace',
     summary: 'inspect a traced run, or export runs as a dataset an eval can read',
     usage:
-      'trace [run | export] [--dir <dir>] [--all] [--dataset <name>] [--from <dir>] [--filter agent=<id>] [--spec <path>] [--version <v>] [--out <path>] [--force]',
+      'trace [run | export | pull] [--dir <dir>] [--all] [--dataset <name>] [--from <dir|uri>] [--to <dir>] [--since <date>] [--until <date>] [--sample <rate>] [--seed <s>] [--limit <n>] [--allow-truncated] [--verify] [--filter agent=<id>] [--spec <path>] [--version <v>] [--out <path>] [--force]',
     maxPositionals: 2,
     flags: [
       valueFlag('dir', 'dir', 'the trace directory to read (default: $AID_TRACE_DIR)'),
       booleanFlag('all', 'print every run in the directory, not just the run list'),
       valueFlag('dataset', 'name', 'export: the dataset name, which becomes datasets/<name>.json'),
-      valueFlag('from', 'dir', 'export: the trace directory to read (same as --dir)'),
+      valueFlag(
+        'from',
+        'dir|uri',
+        'export: the trace directory to read (same as --dir); pull: the archive source path or URI',
+      ),
+      valueFlag('to', 'dir', 'pull: the flat local directory to write segments and manifests into'),
+      valueFlag('since', 'date', 'export/pull: select runs/segments overlapping this instant'),
+      valueFlag('until', 'date', 'export/pull: select runs/segments overlapping this instant'),
+      valueFlag('sample', 'rate', 'export: deterministically sample runs (0 < rate <= 1)'),
+      valueFlag('seed', 'string', 'export: seed mixed into the run sampling hash'),
+      valueFlag('limit', 'n', 'export/pull: bound the number of newest selected runs/segments'),
+      booleanFlag(
+        'allow-truncated',
+        'export: allow cases whose captured input/output was truncated (tagged truncated)',
+      ),
+      booleanFlag('verify', 'pull: verify checksums and record schema (default)'),
+      booleanFlag('no-verify', 'pull: skip checksum and record schema verification'),
+      booleanFlag('decompress', 'pull: also write plain .jsonl companions for pulled segments'),
       valueFlag('filter', 'agent-id', 'export: only export runs whose agent span names this agent'),
       valueFlag(
         'spec',
@@ -375,7 +392,7 @@ export const COMMANDS: readonly Command[] = [
     ],
     run: (context, args) => {
       const first = args.positionals[0];
-      const subcommand = first === 'export' ? first : undefined;
+      const subcommand = first === 'export' || first === 'pull' ? first : undefined;
       return trace(context, {
         run: subcommand === undefined ? first : args.positionals[1],
         dir: args.values.get('from') ?? args.values.get('dir'),
@@ -387,6 +404,15 @@ export const COMMANDS: readonly Command[] = [
         version: args.values.get('version'),
         out: args.values.get('out'),
         force: args.booleans.has('force'),
+        to: args.values.get('to'),
+        since: args.values.get('since'),
+        until: args.values.get('until'),
+        sample: args.values.get('sample'),
+        seed: args.values.get('seed'),
+        limit: args.values.get('limit'),
+        allowTruncated: args.booleans.has('allow-truncated'),
+        verify: !args.booleans.has('no-verify'),
+        decompress: args.booleans.has('decompress'),
       });
     },
   },

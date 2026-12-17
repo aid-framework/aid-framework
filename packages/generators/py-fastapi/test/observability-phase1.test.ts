@@ -13,6 +13,15 @@ import { describe, expect, it } from 'vitest';
 import { OBSERVABILITY_PATH } from '../src/emit/observability.js';
 import { buildForSpecText, exampleSpecText } from './helpers.js';
 
+function withoutObservability(text: string): string {
+  return text.replace(/^observability:\n(?:(?: {2}| {4}).*\n)*\n?/m, '');
+}
+
+/** Drop the example's own deployment identity so these tests declare their own. */
+function withoutIdentity(text: string): string {
+  return text.replace(/\n {4}# Who verifies[\s\S]*?\n {4}identity:\n(?: {6}.*\n)+/m, '\n');
+}
+
 const IDENTITY_BLOCK = [
   '    identity:',
   '      kind: oidc',
@@ -23,7 +32,10 @@ const IDENTITY_BLOCK = [
 ].join('\n');
 
 function phase1Spec(withIdentity: boolean): string {
-  let text = exampleSpecText().replace(/^specVersion: "[^"]*"$/m, 'specVersion: "0.41"');
+  let text = withoutIdentity(withoutObservability(exampleSpecText())).replace(
+    /^specVersion: "[^"]*"$/m,
+    'specVersion: "0.41"',
+  );
   text = text.replace(
     '\ndeployments:',
     [
@@ -90,7 +102,7 @@ describe('the generated observability helpers', () => {
   });
 
   it('emits default both signals and None for absent optional env names', () => {
-    const text = exampleSpecText()
+    const text = withoutIdentity(withoutObservability(exampleSpecText()))
       .replace(/^specVersion: "[^"]*"$/m, 'specVersion: "0.41"')
       .replace(
         '\ndeployments:',

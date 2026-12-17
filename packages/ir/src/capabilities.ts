@@ -38,6 +38,10 @@ export const REQUIRED_CAPABILITIES = [
   // Nothing derives it: an alarm is enforced per series by `ir/alerts-unproduced`, which
   // reads this declaration from the target manifest rather than assuming a generator list.
   'metrics',
+  // Declared by a target that emits the `observability.archive` writer and can honour a
+  // declared archive destination. Derived from the archive block itself, so a target that
+  // cannot write archive segments is refused by the capability gate before generation.
+  'trace-archive',
   // Declared by a target that generates an evaluator able to run an agent and report the
   // calls it made. Nothing derives it, and it is not the same promise as `agents`: a target
   // can emit the agent loop without emitting anything that runs one offline and scores its
@@ -213,6 +217,11 @@ export const CAPABILITY_DERIVATIONS: ReadonlyArray<{
     capability: 'streaming',
     derivedBy: 'a deployment that requests streaming',
     applies: (ir) => ir.deployments.some((deployment) => deployment.streaming),
+  },
+  {
+    capability: 'trace-archive',
+    derivedBy: 'an archive lane declared under observability.archive',
+    applies: (ir) => ir.observability?.archive !== undefined,
   },
   {
     capability: 'prompt-cache',

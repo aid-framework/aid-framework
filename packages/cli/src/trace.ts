@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /**
  * Reading the local trace sink back into numbers.
  *
@@ -57,6 +59,24 @@ export const ATTRIBUTES = {
 } as const;
 
 const UNKNOWN_MODEL = '(unknown)';
+
+/**
+ * Deterministic trace-level sampling, matching the Python runtime/archive hash.
+ *
+ * The first 64 bits of SHA-256 over `trace_id` (prefixed with `seed:` when a seed is
+ * given) are read as a fraction in [0, 1) and compared with `rate`. Every span of a trace
+ * carries the same id, and the archive writer uses the same function, so a CLI sample and
+ * an archive sample agree for the same rate and seed.
+ */
+export function sampleTrace(traceId: string, rate: number, seed?: string): boolean {
+  if (rate >= 1) return true;
+  if (rate <= 0 || !Number.isFinite(rate)) return false;
+  const material = seed !== undefined && seed !== '' ? `${seed}:${traceId}` : traceId;
+  const digest = createHash('sha256').update(material, 'utf8').digest();
+  // 2**64 as a power of two keeps the division exact, matching Python's `int / 2**64`.
+  const value = Number(digest.readBigUInt64BE(0)) / 2 ** 64;
+  return value < rate;
+}
 
 /** The model a span is attributed to: the pinned alias, else the model the provider served. */
 function modelOf(span: TraceSpan): string {

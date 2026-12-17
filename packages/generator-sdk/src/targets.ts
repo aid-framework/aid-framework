@@ -70,6 +70,9 @@ export const PY_FASTAPI_MANIFEST_INPUT: GeneratorManifestInput = {
     'agents',
     'cursor-memory',
     'metrics',
+    // The py-fastapi generator emits the archive writer and its lifecycle helpers for a
+    // declared filesystem destination (RFC 0014 Phase 2).
+    'trace-archive',
     // An `agent:` eval target builds an `AgentEvalRunner` over the app's own tools so a
     // case runs the agent offline and its trajectory is scored.
     'agent-evals',

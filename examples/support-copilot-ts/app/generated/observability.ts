@@ -2,6 +2,7 @@
 // Owned by the generator: regenerate with `aid gen`. See aid.manifest.json.
 
 import {
+  configureContentPolicy,
   configureExport,
   configureMetrics,
   type ExportStatus,
@@ -54,6 +55,7 @@ export function generatedCapabilities(): Record<string, unknown> {
       unrepresentable: {},
     },
     observability: {
+      content: null,
       endpointEnv: 'OTEL_EXPORTER_OTLP_ENDPOINT',
       export: 'none',
       redact: [],
@@ -98,6 +100,7 @@ export function startObservability(serviceName: string): {
   readonly traces: ExportStatus;
   readonly metrics: ExportStatus;
 } {
+  configureContentPolicy({ content: null });
   return {
     traces: tracingExportStatus(serviceName),
     metrics: metricsExportStatus(serviceName),

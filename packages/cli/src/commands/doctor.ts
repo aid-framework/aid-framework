@@ -211,8 +211,9 @@ function observabilityInstallDiagnostics(
 ): CliDiagnostic[] {
   const observability = ir.observability;
   const exportOtlp = observability?.export === 'otlp';
+  const archiveDeclared = observability?.archive !== undefined;
   const alerts = observability?.alerts ?? [];
-  if (!exportOtlp && alerts.length === 0) return [];
+  if (!exportOtlp && alerts.length === 0 && !archiveDeclared) return [];
   if (target.dev.kind !== 'asgi') return [];
 
   const entry = target.dev.entry;
@@ -223,10 +224,22 @@ function observabilityInstallDiagnostics(
 
   const signals = observability?.signals ?? ['traces', 'metrics'];
   const usesStart = entrypoint.includes('start_observability(');
+  const usesArchiveStart = usesStart || entrypoint.includes('start_archive(');
   const usesTraces = entrypoint.includes('tracing_export_status(') || usesStart;
   const usesMetrics = entrypoint.includes('metrics_export_status(') || usesStart;
   const usesShutdown = entrypoint.includes('shutdown_observability(');
   const diagnostics: CliDiagnostic[] = [];
+
+  if (archiveDeclared && !usesArchiveStart) {
+    diagnostics.push(
+      cliWarning({
+        code: CLI_DIAGNOSTIC_CODES.archiveUninstalled,
+        message: `"${entry}" never calls \`start_archive()\` or \`start_observability()\`, so the evaluation archive \`observability.archive\` declares never starts and its segments are never written.`,
+        path: [],
+        hint: `Call \`start_observability("<service-name>")\` at startup, or call \`start_archive("<service-name>")\` directly. \`aid gen\` writes it into "${target.generatedDir}/observability.py" and cannot make the call itself, because the entrypoint is yours.`,
+      }),
+    );
+  }
 
   if (exportOtlp && signals.includes('traces') && !usesTraces) {
     diagnostics.push(
@@ -257,11 +270,13 @@ function observabilityInstallDiagnostics(
     );
   }
 
-  if (exportOtlp && !usesShutdown) {
+  if ((exportOtlp || archiveDeclared) && !usesShutdown) {
     diagnostics.push(
       cliWarning({
         code: CLI_DIAGNOSTIC_CODES.observabilityShutdownMissing,
-        message: `"${entry}" never calls \`shutdown_observability()\`, so buffered spans and metrics can be lost when the process exits.`,
+        message: exportOtlp
+          ? `"${entry}" never calls \`shutdown_observability()\`, so buffered spans and metrics can be lost when the process exits.`
+          : `"${entry}" never calls \`shutdown_observability()\`, so buffered evaluation-archive segments can be lost when the process exits.`,
         path: [],
         hint: `Call \`shutdown_observability(timeout_ms=5000)\` from the app's lifespan or shutdown hook. \`aid gen\` writes it into "${target.generatedDir}/observability.py" and cannot make the call itself, because the lifecycle is yours.`,
       }),
@@ -281,19 +296,21 @@ function observabilityInstallDiagnostics(
  */
 function requiredObservabilityEnvNames(ir: IR): string[] {
   const observability = ir.observability;
-  if (observability?.export !== 'otlp') return [];
-  const signals = observability.signals ?? ['traces', 'metrics'];
   const names = new Set<string>();
-  if (signals.includes('traces')) {
-    if (observability.endpointEnv !== undefined) names.add(observability.endpointEnv);
-    if (observability.headersEnv !== undefined) names.add(observability.headersEnv);
+  if (observability?.export === 'otlp') {
+    const signals = observability.signals ?? ['traces', 'metrics'];
+    if (signals.includes('traces')) {
+      if (observability.endpointEnv !== undefined) names.add(observability.endpointEnv);
+      if (observability.headersEnv !== undefined) names.add(observability.headersEnv);
+    }
+    if (signals.includes('metrics')) {
+      const endpoint = observability.metricsEndpointEnv ?? observability.endpointEnv;
+      if (endpoint !== undefined) names.add(endpoint);
+      const headers = observability.metricsHeadersEnv ?? observability.headersEnv;
+      if (headers !== undefined) names.add(headers);
+    }
   }
-  if (signals.includes('metrics')) {
-    const endpoint = observability.metricsEndpointEnv ?? observability.endpointEnv;
-    if (endpoint !== undefined) names.add(endpoint);
-    const headers = observability.metricsHeadersEnv ?? observability.headersEnv;
-    if (headers !== undefined) names.add(headers);
-  }
+  if (observability?.archive !== undefined) names.add(observability.archive.uriEnv);
   return [...names].sort();
 }
 
@@ -309,9 +326,9 @@ function observabilityEnvDiagnostics(ir: IR): CliDiagnostic[] {
     .map((name) =>
       cliWarning({
         code: CLI_DIAGNOSTIC_CODES.observabilityEnvMissing,
-        message: `Observability environment variable "${name}" is not set in this environment, so telemetry startup will report it missing.`,
+        message: `Observability environment variable "${name}" is not set in this environment, so observability startup will report it missing.`,
         path: [],
-        hint: `Set \`${name}\` to the collector value for this environment before starting the service. Its value is never printed by aid.`,
+        hint: `Set \`${name}\` for the OTLP endpoint/headers or archive destination it names before starting the service. Its value is never printed by aid.`,
       }),
     );
 }

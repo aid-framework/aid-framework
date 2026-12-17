@@ -79,6 +79,9 @@ export const CLI_DIAGNOSTIC_CODES = {
   // installs nothing until the entrypoint calls a starter, and a batched exporter loses
   // its last batch when the process exits without calling the shutdown helper.
   tracingUninstalled: 'cli/tracing-uninstalled',
+  // The same boundary for the evaluation archive: the writer starts only when the entrypoint
+  // calls the generated starter (or the lifecycle helper that calls it).
+  archiveUninstalled: 'cli/archive-uninstalled',
   observabilityShutdownMissing: 'cli/observability-shutdown-missing',
   // A declared feature needs an extra in the runtime install (`[otlp]`, `[identity]`);
   // a scaffold is write-once, so an older project can declare the feature while its
@@ -169,6 +172,25 @@ export const CLI_DIAGNOSTIC_CODES = {
   traceExportWouldOverwrite: 'cli/trace-export-would-overwrite',
   traceExportUnwritable: 'cli/trace-export-unwritable',
   traceUnknownSubcommand: 'cli/trace-unknown-subcommand',
+  // Archive readers verify compressed segments against their manifests; a legacy file
+  // in a directory that also holds an archive is read and warned about as unverified.
+  traceArchiveUnverified: 'cli/trace-archive-unverified',
+  // `aid trace pull` materializes archive segments locally. These separate a wrong
+  // invocation or unknown provider (2) from corrupt/unreadable/write failures (1,
+  // reported with partial counts) and an empty window (0 with a warning).
+  tracePullAdapterMissing: 'cli/trace-pull-adapter-missing',
+  tracePullSourceInvalid: 'cli/trace-pull-source-invalid',
+  tracePullEmpty: 'cli/trace-pull-empty',
+  tracePullChecksum: 'cli/trace-pull-checksum',
+  tracePullManifestInvalid: 'cli/trace-pull-manifest-invalid',
+  tracePullWouldOverwrite: 'cli/trace-pull-would-overwrite',
+  tracePullUnwritable: 'cli/trace-pull-unwritable',
+  tracePullDestinationRequired: 'cli/trace-pull-destination-required',
+  tracePullLimitInvalid: 'cli/trace-pull-limit-invalid',
+  // `aid trace export` window/sample/limit/truncation flags.
+  traceExportSampleInvalid: 'cli/trace-export-sample-invalid',
+  traceExportLimitInvalid: 'cli/trace-export-limit-invalid',
+  traceExportTruncated: 'cli/trace-export-truncated',
   // `aid dev` starts the application's own server, so every failure here is about the
   // environment it needs or the address it was given -- not about the spec, which `gen`
   // has already validated by the time any of these can fire.

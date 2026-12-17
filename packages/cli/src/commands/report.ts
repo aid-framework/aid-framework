@@ -120,7 +120,7 @@ export function report(context: CliContext, options: ReportOptions): CommandOutc
         cliError({
           code: CLI_DIAGNOSTIC_CODES.reportDirUnreadable,
           message: 'aid report needs a directory of deployments to read.',
-          hint: 'Pass a directory whose immediate children are deployment directories, each holding the *.jsonl files the runtime wrote and any *.baseline.json files you committed.',
+          hint: 'Pass a directory whose immediate children are deployment directories, each holding the *.jsonl files (or pulled *.jsonl.gz archive segments and manifests) the runtime wrote and any *.baseline.json files you committed.',
         }),
       ],
       text: 'aid: aid report needs a directory of deployments to read.\n',
@@ -205,6 +205,7 @@ export function report(context: CliContext, options: ReportOptions): CommandOutc
 
   const unreadable = deployments.reduce((total, entry) => total + entry.unreadable, 0);
   const skipped = deployments.reduce((total, entry) => total + entry.skipped, 0);
+  const unverified = deployments.reduce((total, entry) => total + entry.unverified.length, 0);
 
   if (unreadable > 0) {
     diagnostics.push(
@@ -212,6 +213,15 @@ export function report(context: CliContext, options: ReportOptions): CommandOutc
         code: CLI_DIAGNOSTIC_CODES.traceUnreadable,
         message: `could not read ${unreadable} trace file(s) across the report: the figures cover only the files that were readable.`,
         hint: 'Check the file permissions, or move the unreadable file out of its deployment directory.',
+      }),
+    );
+  }
+  if (unverified > 0) {
+    diagnostics.push(
+      cliWarning({
+        code: CLI_DIAGNOSTIC_CODES.traceArchiveUnverified,
+        message: `${unverified} legacy trace file(s) across the report have no archive manifest and were read without checksum verification.`,
+        hint: 'Archive segments pulled with `aid trace pull` carry manifests; legacy flat JSONL files remain readable but are not checksum-verified.',
       }),
     );
   }

@@ -544,9 +544,56 @@ export function isObservabilitySignal(value: string): value is ObservabilitySign
   return (OBSERVABILITY_SIGNALS as readonly string[]).includes(value);
 }
 
+export const CONTENT_MODES = ['none', 'redacted'] as const;
+export type ContentMode = (typeof CONTENT_MODES)[number];
+
+export function isContentMode(value: string): value is ContentMode {
+  return (CONTENT_MODES as readonly string[]).includes(value);
+}
+
+/** Longest captured prompt/completion fragment when `contentMaxChars` is omitted. */
+export const DEFAULT_CONTENT_MAX_CHARS = 4000;
+
+/** Upper bound a span's captured content may declare, so one span cannot inflate a segment. */
+export const MAX_CONTENT_MAX_CHARS = 64000;
+
+export const ARCHIVE_KINDS = ['filesystem', 's3', 'gcs', 'azure-blob'] as const;
+export type ArchiveKind = (typeof ARCHIVE_KINDS)[number];
+
+export function isArchiveKind(value: string): value is ArchiveKind {
+  return (ARCHIVE_KINDS as readonly string[]).includes(value);
+}
+
+/** Fraction of traces archived when `archive.sampleRate` is omitted. */
+export const DEFAULT_ARCHIVE_SAMPLE_RATE = 1;
+
+/**
+ * The evaluation archive lane declared under `observability.archive` (spec 0.41).
+ * `uriEnv` is the environmental variable *name*; the value is read at runtime and its
+ * scheme checked against `kind` there, so no address is baked into a spec.
+ */
+export interface ArchiveShape {
+  kind: ArchiveKind;
+  uriEnv: string;
+  /** Materialized default 1; deterministic selection is by trace id. */
+  sampleRate: number;
+  managed?: boolean;
+  retentionDays?: number;
+}
+
 export interface ObservabilityShape {
   trace: boolean;
   redact: string[];
+  /**
+   * Explicit content policy (spec 0.41): `none` records metadata only, `redacted` records
+   * bounded, field-redacted prompts and completions. Absent preserves the pre-0.41
+   * `AID_TRACE_CONTENT` behavior for local/OTLP, while an archive makes absence mean none.
+   */
+  content?: ContentMode;
+  /** Bounded capture limit; materialized to 4000 when `content: redacted` omits it. */
+  contentMaxChars?: number;
+  /** Evaluation archive lane (spec 0.41); absent means no archive. */
+  archive?: ArchiveShape;
   /**
    * Where spans go: `none` keeps them in-process, `otlp` declares that they should leave
    * for a collector. Absent means `none`, which is what every document before spec 0.27

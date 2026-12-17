@@ -299,3 +299,180 @@ describe('OTLP transport configuration', () => {
     expect(diagnostic.hint).toContain('metricsEndpointEnv');
   });
 });
+
+describe('content policy and trace archive (spec 0.41)', () => {
+  const ARCHIVE = 'v41-archive.yaml';
+
+  function archiveOf(ir: ReturnType<typeof mutateIR>) {
+    const archive = ir.observability.archive;
+    if (archive === undefined) throw new Error('fixture has no archive declaration');
+    return archive;
+  }
+
+  it('reads content policy and archive declaration into the process-wide IR', () => {
+    const { ir } = buildFixture(ARCHIVE);
+    expect(ir.observability.content).toBe('redacted');
+    expect(ir.observability.contentMaxChars).toBe(16000);
+    expect(ir.observability.archive).toEqual({
+      kind: 'filesystem',
+      uriEnv: 'AID_TRACE_ARCHIVE_URI',
+      sampleRate: 0.25,
+    });
+    expect(ir.requiredCapabilities).toContain('trace-archive');
+    for (const pipeline of ir.pipelines) {
+      expect(pipeline.observability.content).toBeUndefined();
+      expect(pipeline.observability.archive).toBeUndefined();
+    }
+  });
+
+  it('accepts a valid archive and content declaration through the observability gates', () => {
+    expect(gateFixture(ARCHIVE).byGate['observability/export'].diagnostics).toEqual([]);
+  });
+
+  it('defaults contentMaxChars to 4000 and sampleRate to 1 when omitted', () => {
+    const { ir } = buildFixture('v41-archive-defaults.yaml');
+    expect(ir.observability.contentMaxChars).toBe(4000);
+    expect(ir.observability.archive?.sampleRate).toBe(1);
+  });
+
+  it('refuses content capture while tracing is switched off', () => {
+    const ir = mutateIR(ARCHIVE);
+    ir.observability.trace = false;
+    const diagnostic = onlyDiagnosticWith(
+      exportsGate(ir).diagnostics,
+      IR_DIAGNOSTIC_CODES.traceContentOff,
+    );
+    expect(diagnostic.path).toEqual(['observability', 'content']);
+    expect(diagnostic.hint).toContain('trace: true');
+  });
+
+  it('refuses an archive while tracing is switched off', () => {
+    const ir = mutateIR(ARCHIVE);
+    ir.observability.trace = false;
+    const diagnostics = exportsGate(ir).diagnostics;
+    const diagnostic = diagnostics.find(
+      (entry) => entry.code === IR_DIAGNOSTIC_CODES.archiveTraceOff,
+    );
+    expect(diagnostic?.path).toEqual(['observability', 'archive']);
+    expect(codesOf(diagnostics)).toContain(IR_DIAGNOSTIC_CODES.observabilityExport);
+  });
+
+  it('refuses an unknown archive kind or malformed uriEnv name', () => {
+    const badKind = mutateIR(ARCHIVE);
+    (badKind.observability.archive as { kind: string }).kind = 'ftp';
+    const kindDiagnostic = onlyDiagnosticWith(
+      exportsGate(badKind).diagnostics,
+      IR_DIAGNOSTIC_CODES.archiveKindUri,
+    );
+    expect(kindDiagnostic.path).toEqual(['observability', 'archive', 'kind']);
+
+    const badEnv = mutateIR(ARCHIVE);
+    (badEnv.observability.archive as { uriEnv: string }).uriEnv = 'not-a-name';
+    const envDiagnostic = onlyDiagnosticWith(
+      exportsGate(badEnv).diagnostics,
+      IR_DIAGNOSTIC_CODES.archiveKindUri,
+    );
+    expect(envDiagnostic.path).toEqual(['observability', 'archive', 'uriEnv']);
+  });
+
+  it('accepts a managed s3 archive on an aws container deployment', () => {
+    const ir = mutateIR(ARCHIVE);
+    ir.observability.archive = {
+      kind: 's3',
+      uriEnv: 'AID_TRACE_ARCHIVE_URI',
+      sampleRate: 1,
+      managed: true,
+      retentionDays: 30,
+    };
+    expect(exportsGate(ir).diagnostics).toEqual([]);
+  });
+
+  it('refuses managed archives for filesystem, kubernetes and mismatched clouds', () => {
+    const filesystem = mutateIR(ARCHIVE);
+    archiveOf(filesystem).managed = true;
+    expect(
+      onlyDiagnosticWith(
+        exportsGate(filesystem).diagnostics,
+        IR_DIAGNOSTIC_CODES.archiveManagedUnsupported,
+      ).path,
+    ).toEqual(['observability', 'archive', 'managed']);
+
+    const azure = mutateIR(ARCHIVE);
+    azure.observability.archive = {
+      kind: 'azure-blob',
+      uriEnv: 'AID_TRACE_ARCHIVE_URI',
+      sampleRate: 1,
+      managed: true,
+    };
+    expect(codesOf(exportsGate(azure).diagnostics)).toContain(
+      IR_DIAGNOSTIC_CODES.archiveManagedUnsupported,
+    );
+
+    const kubernetes = mutateIR(ARCHIVE);
+    kubernetes.observability.archive = {
+      kind: 's3',
+      uriEnv: 'AID_TRACE_ARCHIVE_URI',
+      sampleRate: 1,
+      managed: true,
+    };
+    const kubernetesDeployment = kubernetes.deployments[0];
+    if (kubernetesDeployment === undefined) throw new Error('fixture has no deployment');
+    kubernetesDeployment.target = 'kubernetes';
+    expect(codesOf(exportsGate(kubernetes).diagnostics)).toContain(
+      IR_DIAGNOSTIC_CODES.archiveManagedUnsupported,
+    );
+
+    const gcp = mutateIR(ARCHIVE);
+    gcp.observability.archive = {
+      kind: 'gcs',
+      uriEnv: 'AID_TRACE_ARCHIVE_URI',
+      sampleRate: 1,
+      managed: true,
+    };
+    expect(
+      onlyDiagnosticWith(
+        exportsGate(gcp).diagnostics,
+        IR_DIAGNOSTIC_CODES.archiveManagedUnsupported,
+      ).message,
+    ).toContain('aws');
+  });
+
+  it('refuses retentionDays without managed: true', () => {
+    const ir = mutateIR(ARCHIVE);
+    archiveOf(ir).retentionDays = 30;
+    const diagnostic = onlyDiagnosticWith(
+      exportsGate(ir).diagnostics,
+      IR_DIAGNOSTIC_CODES.archiveRetentionUnmanaged,
+    );
+    expect(diagnostic.path).toEqual(['observability', 'archive', 'retentionDays']);
+  });
+
+  it('refuses an enterprise content archive with an empty redaction set', () => {
+    const ir = mutateIR(ARCHIVE);
+    ir.observability.redact = [];
+    const diagnostic = onlyDiagnosticWith(
+      exportsGate(ir).diagnostics,
+      IR_DIAGNOSTIC_CODES.archiveContentUnredacted,
+    );
+    expect(diagnostic.path).toEqual(['observability', 'archive']);
+    expect(diagnostic.hint).toContain('observability.redact');
+  });
+
+  it('allows metadata-only archive under enterprise without a redaction set', () => {
+    const ir = mutateIR(ARCHIVE);
+    ir.observability.redact = [];
+    ir.observability.content = 'none';
+    expect(exportsGate(ir).diagnostics).toEqual([]);
+  });
+
+  it('leaves pre-0.41 documents outside the archive checks', () => {
+    const ir = mutateIR(ARCHIVE);
+    ir.specVersion = '0.40';
+    ir.observability.trace = false;
+    ir.observability.redact = [];
+    const diagnosticCodes = codesOf(exportsGate(ir).diagnostics);
+    expect(diagnosticCodes).not.toContain(IR_DIAGNOSTIC_CODES.archiveTraceOff);
+    expect(diagnosticCodes).not.toContain(IR_DIAGNOSTIC_CODES.traceContentOff);
+    expect(diagnosticCodes).not.toContain(IR_DIAGNOSTIC_CODES.archiveContentUnredacted);
+  });
+});

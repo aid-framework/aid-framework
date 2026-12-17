@@ -36,6 +36,7 @@ describe('the Phase 0 generator set', () => {
         'rerank',
         'streaming',
         'tool-calling',
+        'trace-archive',
       ],
     });
   });
@@ -77,6 +78,7 @@ describe('the py-fastapi declaration', () => {
       'rerank',
       'streaming',
       'tool-calling',
+      'trace-archive',
     ]);
     expect(PY_FASTAPI_MANIFEST_INPUT.capabilities).toContain('tool-calling');
     // Defect D-1 was this declaration against a runtime that raised

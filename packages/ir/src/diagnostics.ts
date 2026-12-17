@@ -102,6 +102,12 @@ export const IR_DIAGNOSTIC_CODES = {
   observabilityExport: 'ir/observability-export',
   exportSignals: 'ir/export-signals',
   exportHeadersWithoutOtlp: 'ir/export-headers-without-otlp',
+  archiveTraceOff: 'ir/archive-trace-off',
+  archiveKindUri: 'ir/archive-kind-uri',
+  archiveManagedUnsupported: 'ir/archive-managed-unsupported',
+  archiveRetentionUnmanaged: 'ir/archive-retention-unmanaged',
+  archiveContentUnredacted: 'ir/archive-content-unredacted',
+  traceContentOff: 'ir/trace-content-off',
   promptVersionStale: 'ir/prompt-version-stale',
   promotionRegression: 'ir/promotion-regression',
   promotionCost: 'ir/promotion-cost',
@@ -242,6 +248,27 @@ export const IR_DIAGNOSTIC_METADATA = {
   'ir/export-headers-without-otlp': {
     condition:
       'an OTLP header or separate metrics endpoint field declared while `export` is not `otlp`',
+  },
+  'ir/archive-trace-off': {
+    condition: 'an `observability.archive` block declared while `trace` is false',
+  },
+  'ir/archive-kind-uri': {
+    condition:
+      'an archive `kind` outside the supported set, or a `uriEnv` that is not an environment variable name',
+  },
+  'ir/archive-managed-unsupported': {
+    condition:
+      'a managed archive for a kind or deployment backend that cannot provision and grant a bucket',
+  },
+  'ir/archive-retention-unmanaged': {
+    condition: 'archive `retentionDays` declared without `managed: true`',
+  },
+  'ir/archive-content-unredacted': {
+    condition:
+      'an enterprise archive capturing redacted content while the observability redaction set is empty',
+  },
+  'ir/trace-content-off': {
+    condition: 'observability `content: redacted` declared while `trace` is false',
   },
   'ir/owner-missing': {
     condition: 'an enterprise document, agent or pipeline with no declared owner',

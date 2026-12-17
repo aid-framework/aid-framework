@@ -83,6 +83,8 @@ export type PlanProblemCode =
   | 'unsupported-provider'
   | 'batch-pipeline-without-emit'
   | 'unsupported-redact'
+  | 'observability-archive-unsupported'
+  | 'observability-archive-managed-unsupported'
   | 'unsupported-retriever'
   | 'unsupported-step'
   | 'unsupported-streaming'
@@ -229,10 +231,38 @@ function runsAgent(ir: IR): boolean {
  * no binding can exist and the declaration is refused rather than emitted unkept.
  */
 export function checkObservability(ir: IR): PlanProblem[] {
+  const problems: PlanProblem[] = [];
+  const archive = ir.observability?.archive;
+  if (archive !== undefined) {
+    if (archive.managed === true) {
+      problems.push(
+        problem(
+          'observability-archive-managed-unsupported',
+          'observability.archive.managed',
+          `the py-fastapi target cannot provision and grant a managed ${archive.kind} archive ` +
+            'bucket: managed archives need infrastructure this version does not emit. ' +
+            'Drop observability.archive.managed and supply the bucket or mounted directory ' +
+            'yourself, or use a bring-your-own destination the runtime already supports',
+        ),
+      );
+    }
+    if (archive.kind !== 'filesystem') {
+      problems.push(
+        problem(
+          'observability-archive-unsupported',
+          'observability.archive.kind',
+          `the py-fastapi target emits archive wiring for a filesystem destination only; ` +
+            `kind '${archive.kind}' needs an object-storage adapter the runtime does not ` +
+            'provide in this version. Use kind: filesystem with a mounted directory, or ' +
+            'generate with a target that supports this destination',
+        ),
+      );
+    }
+  }
   const redact = ir.observability?.redact ?? [];
-  if (redact.length === 0 || !runsAgent(ir)) return [];
-  if (ir.tools.length > 0) return [];
-  return [
+  if (redact.length === 0 || !runsAgent(ir)) return problems;
+  if (ir.tools.length > 0) return problems;
+  problems.push(
     problem(
       'unsupported-redact',
       'observability.redact',
@@ -243,7 +273,8 @@ export function checkObservability(ir: IR): PlanProblem[] {
         'those fields, remove the declaration, or serve the same work through a pipeline, ' +
         'whose recorded prompt is redacted',
     ),
-  ];
+  );
+  return problems;
 }
 
 export function checkTypes(ir: IR): PlanProblem[] {
@@ -2926,7 +2957,6 @@ function checkDeployments(ir: IR): PlanProblem[] {
               'streaming path while the JSON path still performed it',
           ),
         );
-        continue;
       }
     }
   }

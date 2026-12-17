@@ -30,7 +30,7 @@ import { ALERTS_MIN_VERSION, specVersionAtLeast } from '@aid-framework/spec';
 import { sensitiveNames } from '../build.js';
 import { resolveRequiredCapability } from '../capabilities.js';
 import { IR_DIAGNOSTIC_CODES, type IrDiagnostic } from '../diagnostics.js';
-import { type FeedbackSignalShape, type IR, isLatencyMetric } from '../shapes.js';
+import { type FeedbackSignalShape, type IR, isArchiveKind, isLatencyMetric } from '../shapes.js';
 import { type GateOptions, type GateResult, NO_SUPPRESSIONS, reporter } from './contract.js';
 
 /** The spec version that first let a document state where its spans go. */
@@ -38,6 +38,12 @@ export const OBSERVABILITY_MIN_VERSION = '0.27';
 
 /** The spec version that first let a document declare a feedback intake. */
 export const FEEDBACK_MIN_VERSION = '0.28';
+
+/** The spec version that first let a document declare content policy and an archive. */
+export const CONTENT_ARCHIVE_MIN_VERSION = '0.41';
+
+const ENV_NAME_PATTERN = /^[A-Z][A-Z0-9_]*$/;
+const MANAGED_KIND_CLOUD: Readonly<Record<string, 'aws' | 'gcp'>> = { s3: 'aws', gcs: 'gcp' };
 
 export function observabilityExportGate(ir: IR, options: GateOptions): GateResult {
   const diagnostics: IrDiagnostic[] = [];
@@ -109,7 +115,6 @@ export function observabilityExportGate(ir: IR, options: GateOptions): GateResul
         hint: 'set `trace: true` to record the spans you are exporting, or `export: none` to keep them in the process',
       }),
     );
-    return { diagnostics, suppressed: NO_SUPPRESSIONS };
   }
 
   if (ir.profile === 'enterprise' && !exportsOtlp) {
@@ -124,7 +129,132 @@ export function observabilityExportGate(ir: IR, options: GateOptions): GateResul
     );
   }
 
+  collectContentAndArchiveDiagnostics(ir, report, diagnostics);
+
   return { diagnostics, suppressed: NO_SUPPRESSIONS };
+}
+
+/**
+ * Content policy and the evaluation archive lane (spec 0.41). The archive is a declared
+ * destination like OTLP, so every contradictory combination gets its own reason:
+ *
+ *   - recording payload content or archiving traces while `trace` is false promises data
+ *     nothing records;
+ *   - an archive kind outside the closed set, or a `uriEnv` that is not an environment
+ *     variable name, cannot name a readable destination;
+ *   - `managed: true` is only meaningful for a cloud object kind the infrastructure backend
+ *     can provision and grant; a filesystem, Azure or Kubernetes target has no bucket to
+ *     create;
+ *   - `retentionDays` without `managed: true` is an unenforced promise;
+ *   - an enterprise archive that captures redacted content needs a non-empty redaction set
+ *     as proof that something was withheld.
+ *
+ * The scheme/kind check (a `file://` URI under `kind: s3`) depends on the operator's
+ * environment value, which the spec never holds; it is enforced when the runtime or CLI
+ * reads the destination.
+ */
+function collectContentAndArchiveDiagnostics(
+  ir: IR,
+  report: ReturnType<typeof reporter>,
+  diagnostics: IrDiagnostic[],
+): void {
+  if (!specVersionAtLeast(ir.specVersion, CONTENT_ARCHIVE_MIN_VERSION)) return;
+  const observability = ir.observability;
+  const { archive } = observability;
+
+  if (observability.content === 'redacted' && !observability.trace) {
+    diagnostics.push(
+      report.error({
+        code: IR_DIAGNOSTIC_CODES.traceContentOff,
+        message:
+          'the observability gate rejected `observability.content`: payload capture is declared while `trace` is false, so nothing can record it',
+        path: ['observability', 'content'],
+        hint: 'set `trace: true` to record spans with redacted content, or remove `content`',
+      }),
+    );
+  }
+
+  if (archive === undefined) return;
+
+  if (!observability.trace) {
+    diagnostics.push(
+      report.error({
+        code: IR_DIAGNOSTIC_CODES.archiveTraceOff,
+        message:
+          'the archive gate rejected `observability.archive`: an archive destination is declared while `trace` is false, so no spans would ever be written to it',
+        path: ['observability', 'archive'],
+        hint: 'set `trace: true` to record spans for the archive, or remove the archive block',
+      }),
+    );
+  }
+
+  if (!isArchiveKind(archive.kind) || !ENV_NAME_PATTERN.test(archive.uriEnv)) {
+    const problem = !isArchiveKind(archive.kind)
+      ? `kind "${archive.kind}" is not one of filesystem, s3, gcs or azure-blob`
+      : `uriEnv "${archive.uriEnv}" is not an environment variable name`;
+    diagnostics.push(
+      report.error({
+        code: IR_DIAGNOSTIC_CODES.archiveKindUri,
+        message: `the archive gate rejected \`observability.archive\`: ${problem}`,
+        path: ['observability', 'archive', isArchiveKind(archive.kind) ? 'uriEnv' : 'kind'],
+        hint: 'use one of filesystem, s3, gcs or azure-blob, and name the destination with an UPPER_SNAKE_CASE environment variable such as AID_TRACE_ARCHIVE_URI',
+      }),
+    );
+  }
+
+  if (archive.managed === true) {
+    const expectedCloud = MANAGED_KIND_CLOUD[archive.kind];
+    const mismatchedClouds = ir.deployments
+      .filter((deployment) => deployment.cloud !== undefined && deployment.cloud !== expectedCloud)
+      .map((deployment) => `${deployment.id}=${deployment.cloud}`);
+    const kubernetes = ir.deployments.some((deployment) => deployment.target === 'kubernetes');
+    let problem: string | undefined;
+    if (!isArchiveKind(archive.kind) || expectedCloud === undefined) {
+      problem = `managed archives are only supported for s3 and gcs, not "${archive.kind}"`;
+    } else if (kubernetes) {
+      problem = 'managed archives are not supported for a kubernetes deployment in this version';
+    } else if (mismatchedClouds.length > 0) {
+      problem = `an "${archive.kind}" archive must live in ${expectedCloud}, but this document places ${mismatchedClouds.join(', ')}`;
+    }
+    if (problem !== undefined) {
+      diagnostics.push(
+        report.error({
+          code: IR_DIAGNOSTIC_CODES.archiveManagedUnsupported,
+          message: `the archive gate rejected \`observability.archive.managed\`: ${problem}`,
+          path: ['observability', 'archive', 'managed'],
+          hint: 'drop `managed` and supply the bucket or mounted directory yourself, or use a supported cloud target matching the archive kind',
+        }),
+      );
+    }
+  }
+
+  if (archive.retentionDays !== undefined && archive.managed !== true) {
+    diagnostics.push(
+      report.error({
+        code: IR_DIAGNOSTIC_CODES.archiveRetentionUnmanaged,
+        message:
+          'the archive gate rejected `observability.archive.retentionDays`: a retention window is only enforced when AID provisions the bucket, so without `managed: true` it would be an unenforced promise',
+        path: ['observability', 'archive', 'retentionDays'],
+        hint: 'configure a bucket lifecycle rule or share policy, or set `managed: true`',
+      }),
+    );
+  }
+
+  if (
+    observability.content === 'redacted' &&
+    ir.profile === 'enterprise' &&
+    observability.redact.length === 0
+  ) {
+    diagnostics.push(
+      report.error({
+        code: IR_DIAGNOSTIC_CODES.archiveContentUnredacted,
+        message:
+          'the archive gate rejected `observability.content`: profile enterprise captures redacted content into an archive, but the redaction set is empty, so nothing would be withheld',
+        path: ['observability', 'archive'],
+        hint: 'declare `observability.redact` with the fields to withhold, or record metadata only',
+      }),
+    );
+  }
 }
 
 /**

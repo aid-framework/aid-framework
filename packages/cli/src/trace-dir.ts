@@ -13,6 +13,7 @@
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 
 import type { CliContext } from './context.js';
 import { CLI_DIAGNOSTIC_CODES, cliError } from './diagnostics.js';
@@ -21,48 +22,141 @@ import type { CommandOutcome } from './output.js';
 import { outcome } from './output.js';
 import type { TraceSpan } from './trace.js';
 import { parseTraceLines } from './trace.js';
+import type { ArchiveManifest } from './trace-manifest.js';
+import { parseManifest, sha256Hex } from './trace-manifest.js';
 
 /** The variable the runtimes read. Named here, not imported, because it is a runtime knob. */
 export const TRACE_DIR_ENV = 'AID_TRACE_DIR';
 
 /** Everything one trace directory yielded, with failures counted rather than thrown. */
 export interface TraceDir {
-  /** The `.jsonl` entries, sorted, so two reads of one directory agree on order. */
+  /** The trace data entries (`.jsonl` and `.jsonl.gz`), sorted, so two reads agree. */
   readonly files: readonly string[];
   readonly spans: readonly TraceSpan[];
   /** Lines that were not a span. */
   readonly skipped: number;
-  /** Files that existed but could not be read. */
+  /**
+   * Files (or manifests) that existed but could not be read or failed verification.
+   * A corrupt archive segment is counted here and its contents are never parsed.
+   */
   readonly unreadable: number;
+  /** Segments whose bytes did not match the manifest's SHA-256. */
+  readonly checksumFailures: readonly string[];
+  /** Manifests or compressed segments that were invalid, missing, or unreadable. */
+  readonly manifestErrors: readonly string[];
+  /**
+   * Legacy files read without a manifest while the directory also holds archive
+   * manifests. They are still parsed (a flat directory can mix both), and callers warn
+   * that they were not checksum-verified.
+   */
+  readonly unverified: readonly string[];
 }
 
 /**
- * Read every `.jsonl` file directly inside `absolute`.
+ * Read every trace file directly inside `absolute`: legacy flat `.jsonl` files and
+ * archive `.jsonl.gz` segments.
  *
  * A file that cannot be read is **counted and skipped**, for the same reason a bad line
  * is: one unreadable file must not hide the spans in the others, and the caller decides
  * whether the count fails the run. Subdirectories are ignored -- the sink writes flat
  * files, and walking a tree would silently mix in traces the caller did not point at.
  *
+ * When a `.jsonl.gz` segment has a sidecar manifest, its compressed bytes are verified
+ * against the manifest's SHA-256 before gunzip or parse; a missing, malformed or
+ * mismatching manifest leaves the segment unread and counted. Legacy `.jsonl` files
+ * remain readable with no manifest, as they were before the archive existed.
+ *
  * The exception is the directory itself: `readdirSync` throws when it is missing or is
  * not a directory, and the caller has to have checked that before it can say anything
  * useful about it.
  */
 export function readTraceDir(absolute: string): TraceDir {
-  const files = readdirSync(absolute, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl'))
-    .map((entry) => entry.name)
+  const entries = readdirSync(absolute, { withFileTypes: true }).filter((entry) => entry.isFile());
+  const names = entries.map((entry) => entry.name);
+  const compressed = names.filter((name) => name.endsWith('.jsonl.gz'));
+  const compressedSet = new Set(compressed);
+  const files = names
+    .filter(
+      (name) =>
+        name.endsWith('.jsonl.gz') || (name.endsWith('.jsonl') && !compressedSet.has(`${name}.gz`)),
+    )
     .sort();
+  const manifestNames = names.filter((name) => name.endsWith('.manifest.json')).sort();
+  const archiveMode = manifestNames.length > 0;
 
-  const spans: TraceSpan[] = [];
-  let skipped = 0;
+  const manifests = new Map<string, ArchiveManifest>();
+  const manifestErrors: string[] = [];
   let unreadable = 0;
 
-  for (const name of files) {
+  for (const name of manifestNames) {
     let text: string;
     try {
       text = readFileSync(join(absolute, name), 'utf8');
     } catch {
+      manifestErrors.push(name);
+      unreadable += 1;
+      continue;
+    }
+    const parsed = parseManifest(text);
+    if (!parsed.ok) {
+      manifestErrors.push(name);
+      unreadable += 1;
+      continue;
+    }
+    if (manifests.has(parsed.manifest.segment)) {
+      manifestErrors.push(name);
+      unreadable += 1;
+      continue;
+    }
+    manifests.set(parsed.manifest.segment, parsed.manifest);
+  }
+
+  const spans: TraceSpan[] = [];
+  let skipped = 0;
+  const checksumFailures: string[] = [];
+  const unverified: string[] = [];
+  const fileSet = new Set(files);
+
+  for (const name of files) {
+    if (name.endsWith('.jsonl')) {
+      if (archiveMode) unverified.push(name);
+      let text: string;
+      try {
+        text = readFileSync(join(absolute, name), 'utf8');
+      } catch {
+        unreadable += 1;
+        continue;
+      }
+      const parsed = parseTraceLines(text);
+      spans.push(...parsed.spans);
+      skipped += parsed.skipped;
+      continue;
+    }
+    const manifest = manifests.get(name);
+    if (manifest === undefined) {
+      // An archive segment requires its sidecar manifest; without one the segment is
+      // not a committed archive object and must not be read.
+      manifestErrors.push(name);
+      unreadable += 1;
+      continue;
+    }
+    let compressed: Buffer;
+    try {
+      compressed = readFileSync(join(absolute, name));
+    } catch {
+      unreadable += 1;
+      continue;
+    }
+    if (sha256Hex(compressed) !== manifest.sha256) {
+      checksumFailures.push(name);
+      unreadable += 1;
+      continue;
+    }
+    let text: string;
+    try {
+      text = gunzipSync(compressed).toString('utf8');
+    } catch {
+      manifestErrors.push(name);
       unreadable += 1;
       continue;
     }
@@ -71,7 +165,23 @@ export function readTraceDir(absolute: string): TraceDir {
     skipped += parsed.skipped;
   }
 
-  return { files, spans, skipped, unreadable };
+  // A manifest whose segment is absent is a broken commit, not an empty segment.
+  for (const [segment] of manifests) {
+    if (!fileSet.has(segment)) {
+      manifestErrors.push(segment);
+      unreadable += 1;
+    }
+  }
+
+  return {
+    files,
+    spans,
+    skipped,
+    unreadable,
+    checksumFailures,
+    manifestErrors,
+    unverified,
+  };
 }
 
 /** A directory relative to the cwd when it is below it, else the absolute path. */

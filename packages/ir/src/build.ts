@@ -32,6 +32,7 @@ import {
   ALERT_METRICS,
   ALERT_WINDOWS,
   type AlertShape,
+  type ArchiveShape,
   AUDIT_SINKS,
   type AuditSink,
   BEDROCK_CONTENT_FILTERS,
@@ -44,6 +45,8 @@ import {
   type BranchStep,
   DECISION_ON_ERROR,
   DECISION_QUESTION_TYPES,
+  DEFAULT_ARCHIVE_SAMPLE_RATE,
+  DEFAULT_CONTENT_MAX_CHARS,
   DEFAULT_DEPLOYMENT_INGRESS,
   DEFAULT_MAX_CONTEXT_TOKENS,
   DEFAULT_OBSERVABILITY,
@@ -2230,11 +2233,38 @@ function buildObservability(
     }
     if (metricsEndpointEnv !== undefined) shape.metricsEndpointEnv = metricsEndpointEnv;
     if (metricsHeadersEnv !== undefined) shape.metricsHeadersEnv = metricsHeadersEnv;
+    const content = asString(record.content);
+    if (content !== undefined) shape.content = content as ObservabilityShape['content'];
+    const declaredContentMax = asNumber(record.contentMaxChars);
+    if (declaredContentMax !== undefined) shape.contentMaxChars = declaredContentMax;
+    else if (shape.content === 'redacted') shape.contentMaxChars = DEFAULT_CONTENT_MAX_CHARS;
+    const archive = buildArchive(record.archive);
+    if (archive !== undefined) shape.archive = archive;
     const feedback = buildFeedback(record.feedback);
     if (feedback !== undefined) shape.feedback = feedback;
     const alerts = buildAlerts(record.alerts);
     if (alerts !== undefined) shape.alerts = alerts;
   }
+  return shape;
+}
+
+/**
+ * The evaluation archive lane (spec 0.41). `kind` is preserved even when it is outside the
+ * known set so the archive gate can refuse it by name instead of the builder dropping it.
+ * `sampleRate` is materialized to 1 so generated code never supplies a default of its own.
+ */
+function buildArchive(raw: unknown): ArchiveShape | undefined {
+  const record = asRecord(raw);
+  if (record === undefined) return undefined;
+  const shape: ArchiveShape = {
+    kind: (asString(record.kind) ?? '') as ArchiveShape['kind'],
+    uriEnv: asString(record.uriEnv) ?? '',
+    sampleRate: asNumber(record.sampleRate) ?? DEFAULT_ARCHIVE_SAMPLE_RATE,
+  };
+  const managed = asBoolean(record.managed);
+  if (managed !== undefined) shape.managed = managed;
+  const retentionDays = asNumber(record.retentionDays);
+  if (retentionDays !== undefined) shape.retentionDays = retentionDays;
   return shape;
 }
 

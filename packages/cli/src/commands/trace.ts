@@ -31,6 +31,7 @@ import type { SpanRow, TraceRun } from '../trace.js';
 import { runsOf, treeRowsOf } from '../trace.js';
 import { readTraceDir, resolveTraceDir, TRACE_DIR_ENV } from '../trace-dir.js';
 import { traceExport } from './trace-export.js';
+import { tracePull } from './trace-pull.js';
 
 export interface TraceOptions {
   /** The directory to read; defaults to `$AID_TRACE_DIR`. */
@@ -39,8 +40,26 @@ export interface TraceOptions {
   readonly run: string | undefined;
   /** Print every run's tree instead of the run list. */
   readonly all: boolean;
-  /** The verb, when one was given: `export`. */
+  /** The verb, when one was given: `export` or `pull`. */
   readonly subcommand: string | undefined;
+  /** `aid trace pull --to <dir>`. */
+  readonly to: string | undefined;
+  /** `aid trace export --since <instant>`. */
+  readonly since: string | undefined;
+  /** `aid trace export --until <instant>`. */
+  readonly until: string | undefined;
+  /** `aid trace export --sample <rate>`. */
+  readonly sample: string | undefined;
+  /** `aid trace export --seed <string>`. */
+  readonly seed: string | undefined;
+  /** `aid trace export --limit <n>`. */
+  readonly limit: string | undefined;
+  /** `aid trace export --allow-truncated`. */
+  readonly allowTruncated: boolean;
+  /** `aid trace pull --verify`/`--no-verify`; verification defaults on. */
+  readonly verify: boolean;
+  /** `aid trace pull --decompress`: also write plain `.jsonl` companions. */
+  readonly decompress: boolean;
   /** `aid trace export --dataset <name>`. */
   readonly dataset: string | undefined;
   /** `aid trace export --filter agent=<id>`. */
@@ -209,6 +228,25 @@ export function trace(context: CliContext, options: TraceOptions): CommandOutcom
       version: options.version,
       out: options.out,
       force: options.force,
+      since: options.since,
+      until: options.until,
+      sample: options.sample,
+      seed: options.seed,
+      limit: options.limit,
+      allowTruncated: options.allowTruncated,
+    });
+  }
+
+  if (options.subcommand === 'pull') {
+    return tracePull(context, {
+      from: options.dir,
+      to: options.to,
+      since: options.since,
+      until: options.until,
+      limit: options.limit,
+      verify: options.verify,
+      decompress: options.decompress,
+      force: options.force,
     });
   }
 
@@ -220,10 +258,10 @@ export function trace(context: CliContext, options: TraceOptions): CommandOutcom
         cliError({
           code: CLI_DIAGNOSTIC_CODES.traceUnknownSubcommand,
           message: `"${options.subcommand}" is not a trace verb.`,
-          hint: 'The only verb is `export`, which writes a dataset from the runs in a trace directory. `aid trace <run>` inspects one run.',
+          hint: 'The verbs are `export`, which writes a dataset from runs in a trace directory, and `pull`, which copies archive segments into a local directory. `aid trace <run>` inspects one run.',
         }),
       ],
-      text: `aid: "${options.subcommand}" is not a trace verb. The only verb is \`export\`.\n`,
+      text: `aid: "${options.subcommand}" is not a trace verb. Use \`export\` or \`pull\`.\n`,
     });
   }
 
@@ -247,7 +285,7 @@ export function trace(context: CliContext, options: TraceOptions): CommandOutcom
   const shown = resolved.shown;
 
   const diagnostics: CliDiagnostic[] = [];
-  const { files, spans, skipped, unreadable } = readTraceDir(resolved.absolute);
+  const { files, spans, skipped, unreadable, unverified } = readTraceDir(resolved.absolute);
 
   if (unreadable > 0) {
     diagnostics.push(
@@ -265,6 +303,16 @@ export function trace(context: CliContext, options: TraceOptions): CommandOutcom
         code: CLI_DIAGNOSTIC_CODES.traceMalformed,
         message: `skipped ${skipped} line(s) in "${shown}" that are not complete span records.`,
         hint: 'A trace file is appended to while it is read, so a truncated last line is normal; a large count is not.',
+      }),
+    );
+  }
+
+  if (unverified.length > 0) {
+    diagnostics.push(
+      cliWarning({
+        code: CLI_DIAGNOSTIC_CODES.traceArchiveUnverified,
+        message: `${unverified.length} legacy trace file(s) in "${shown}" have no archive manifest and were read without checksum verification.`,
+        hint: 'Archive segments pulled with `aid trace pull` carry manifests; legacy flat JSONL files remain readable but are not checksum-verified.',
       }),
     );
   }

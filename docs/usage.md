@@ -319,6 +319,9 @@ find in the traffic the agent already served than in a guess about what people w
 ```sh
 AID_TRACE_DIR=traces AID_TRACE_CONTENT=1 python -m app.main   # run it, keeping the text
 aid trace export --dataset support_quality --from traces
+# Or pull a production archive window first, then sample it:
+aid trace pull --from /mnt/trace-archive/support-copilot/api --to artifacts/support-copilot/api --since 2026-12-01 --limit 50
+aid trace export --dataset production_sample --from artifacts/support-copilot/api --since 2026-12-01 --sample 0.25 --seed nightly --limit 100
 ```
 
 One run is one case: `input` is the prompt the run was first given, `expected` the answer it last
@@ -327,27 +330,40 @@ is written in the form the Python `Dataset` reads, so setting `evals[].dataset.u
 only wiring left.
 
 The capture is opt-in. The sink records timing, model, tokens and cost always, but keeps prompts
-and completions only when `AID_TRACE_CONTENT` is truthy — so no service starts recording what its
-users typed because a trace directory happened to be configured. Nothing here redacts; the
-operator who sets the variable owns what it collects.
+and completions only when `AID_TRACE_CONTENT` is truthy — or, for a spec `0.41` document that
+declares `observability.content: redacted`, because the declaration is then authoritative and the
+environment variable cannot widen a `content: none` or archive-only document. `observability.redact`
+names the fields the runtime replaces with `[redacted:<name>]` as prompts and tool arguments are
+recorded, and `contentMaxChars` bounds each captured string; shortened fields are marked with
+`aid.content.truncated`. Prose that never passed as a named binding, provider error text and
+application log lines are outside field redaction. See the [trace archive
+walkthrough](./walkthroughs/trace-archive.md#redaction-boundary-stated-plainly).
 
 What comes out:
 
 - A dataset file, plus a printed next step naming the `evals[].dataset.uri` to set.
+- With spec `0.41`, `--since`/`--until` select complete runs whose span timestamps overlap the
+  window, `--sample`/`--seed` deterministically keep complete runs by trace-id hash, and `--limit`
+  caps the newest cases; the JSON summary reports the window, sample rate/seed, selected/skipped
+  and truncated counts.
 
 What is refused:
 
 - A run set that recorded no payloads, naming `AID_TRACE_CONTENT=1` as the fix rather than
   writing a dataset with no `input` in it.
-- A `--filter` that is not `agent=<id>`, or one that matches no run.
+- A case whose captured input or output was shortened by `contentMaxChars`
+  (`cli/trace-export-truncated`), unless `--allow-truncated` is passed; allowed truncated cases
+  carry the `truncated` tag and a warning instead of becoming a full-answer eval case silently.
+- A `--filter` that is not `agent=<id>`, or one that matches no run; an invalid `--sample`,
+  `--limit` or `--since`/`--until`.
 - An existing dataset file without `--force`, because it may have been curated by hand since it
   was generated. Bump `--version` when the cases change, since the eval gate will not compare
   across versions.
 - A spec that cannot be read, or does not pass its own gates — an export applies the policy the
   document declares, so there is nothing to export from an unreadable one.
-- A spec that names a field a trace must never carry, or one under `profile: enterprise`, because
-  the export writes recorded prompts verbatim and nothing in the runtime redacts a named field out
-  of prose yet. The refusal goes away when trace redaction ships.
+- Under `profile: enterprise`, a document that withholds nothing from model-call text
+  (`observability.redact` empty). The export reports `withheld` as exactly that applied trace
+  redaction set; feedback PII governs feedback payloads and is not counted as proof for traces.
 
 Every exported case is tagged `unreviewed`. `expected` is what the run happened to output, so
 `exact-match` against it measures stability rather than quality — a better-worded answer fails.
@@ -922,6 +938,8 @@ first thing you can answer is "what did this request do", with no collector to s
 
 ```sh
 aid trace <run-id>      # span tree, timings, models, tokens, cost
+aid trace pull --from /mnt/trace-archive/support-copilot/api --to artifacts/support-copilot/api
+aid trace export --dataset support_quality --from artifacts/support-copilot/api
 aid cost                # cost and latency from the local trace sink
 aid report traces/      # the same numbers for every deployment, side by side
 ```
@@ -933,10 +951,52 @@ out — no upload, no backend, and nothing joined to the repository — so the s
 against a CI artifact download. `--budget` turns the total into a ceiling that fails the job,
 which is the only way a report can fail a build.
 
-The `observability` block moves that decision into the spec: `trace`, `redact`, and — for a
-service whose spans belong somewhere other than the process — `export: otlp` with `endpointEnv`
-naming the variable that holds the collector address. Where the spans go is then declared,
-reviewable in a diff, and gated, instead of living in whoever's shell ran the deploy.
+The `observability` block moves that decision into the spec: `trace`, `redact`, `content` and
+`contentMaxChars`, and — for a service whose spans belong somewhere other than the process —
+`export: otlp` with `endpointEnv` naming the variable that holds the collector address, or
+`archive` with `uriEnv` naming the variable that holds a durable filesystem destination for
+evaluation-grade gzip JSONL segments. Where the spans go is then declared, reviewable in a diff,
+and gated, instead of living in whoever's shell ran the deploy.
+
+Spec `0.41` separates the two lanes. OTLP remains operational telemetry; `observability.archive`
+writes the evaluation corpus from the same spans and trace ids. `content: none` records metadata
+only and `content: redacted` records bounded, field-redacted payloads after the applied
+`observability.redact` set (there is no raw mode). From spec `0.41`, `start_archive()` and
+`archive_export_status()` join the generated `app/generated/observability.py`, and
+`start_observability()` starts the archive writer beside the exporters:
+
+```yaml
+specVersion: "0.41"
+observability:
+  trace: true
+  content: redacted
+  contentMaxChars: 4000
+  archive:
+    kind: filesystem
+    uriEnv: AID_TRACE_ARCHIVE_URI
+    sampleRate: 0.25
+```
+
+The runtime buffers complete traces off the request path and commits
+`<archive-root>/<service>/<yyyy>/<mm>/<dd>/<segment>.jsonl.gz` with a sidecar
+`<segment>.manifest.json` carrying the SHA-256, counts, time range, service/project/deployment,
+content policy, applied redaction set, truncation flag, sample rate and AID version. The data file
+is renamed before its manifest exists, so a crash before commit leaves no visible segment. Sampling
+hashes the trace id, so a sampled trace is complete or absent; `aid cost` over a sampled archive is
+therefore an estimate, not a full ledger. The filesystem destination must be a durable mounted
+volume, not container-local disk or an `emptyDir`. Runtime limits and spool controls are documented
+environment variables (§ the trace archive walkthrough). `aid doctor` warns about a missing archive
+starter or shutdown call and lists the `uriEnv` variable name without printing its value.
+
+`aid trace pull` copies a bounded window of local or mounted archive segments into a flat directory
+of `.jsonl.gz` files plus manifests, verifying each segment's SHA-256 and record schema before
+writing; resume skips verified files, a corrupt segment exits non-zero with
+`cli/trace-pull-checksum`, and `--decompress` also writes plain `.jsonl` companions. `aid trace`,
+`aid cost`, `aid report` and `aid trace export` read the same flat directory unchanged, while
+legacy `.jsonl` traces remain readable; outside a local/filesystem source, provider URIs answer
+`cli/trace-pull-adapter-missing` until the optional adapters ship. The [trace archive
+walkthrough](./walkthroughs/trace-archive.md) covers the layout, flags, exit codes and production
+mount guidance.
 
 `redact` is the one value in that block the generated app keeps rather than declares. A pipeline
 renders its prompt from named bindings, so the app knows which value went where and replaces the
@@ -1047,6 +1107,15 @@ What comes out:
 
 What is refused:
 
+- An archive beside `trace: false`, with an unsupported kind or invalid `uriEnv`, with
+  `managed: true` for a kind or backend that cannot provision and grant it, with `retentionDays`
+  without `managed: true`, with redacted content and an empty `observability.redact` set under
+  `enterprise`, or redacted content beside `trace: false`.
+- A `py-fastapi` archive kind other than `filesystem` (`observability-archive-unsupported`) or any
+  managed archive (`observability-archive-managed-unsupported`) until the adapter and bucket phases
+  ship; `ts-vercel` refuses archive declarations because it has no archive writer yet.
+- A pulled segment whose SHA-256, gzip or span records fail verification, or a destination file
+  that differs without `--force`.
 - A cost metric on an eval whose model resolves no profile, because the ceiling would be
   computed from nothing.
 - An `export: otlp` beside `trace: false`, because a destination for spans that are never
@@ -1067,6 +1136,8 @@ Covers:
 - **Local trace capture**
 - **Cost and latency ceilings in CI**
 - **A declared place for the spans, and an exporter that reaches it**
+- **A durable trace archive with checksums and manifests**
+- **Pull production archive segments locally**
 - **A withheld field is removed from the text a trace keeps**
 - **Alarms as generated infrastructure**
 - **The series the alarms watch, recorded and exported**

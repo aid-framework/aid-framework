@@ -359,7 +359,13 @@ export function cost(context: CliContext, options: CostOptions): CommandOutcome 
   }
 
   const diagnostics: CliDiagnostic[] = [];
-  const { files: names, spans: all, skipped, unreadable } = readTraceDir(confirmed.absolute);
+  const {
+    files: names,
+    spans: all,
+    skipped,
+    unreadable,
+    unverified,
+  } = readTraceDir(confirmed.absolute);
 
   if (unreadable > 0) {
     diagnostics.push(
@@ -367,6 +373,15 @@ export function cost(context: CliContext, options: CostOptions): CommandOutcome 
         code: CLI_DIAGNOSTIC_CODES.traceUnreadable,
         message: `could not read ${unreadable} trace file(s) in "${shown}": the report covers only the files that were readable.`,
         hint: 'Check the file permissions, or move the unreadable file out of the directory.',
+      }),
+    );
+  }
+  if (unverified.length > 0) {
+    diagnostics.push(
+      cliWarning({
+        code: CLI_DIAGNOSTIC_CODES.traceArchiveUnverified,
+        message: `${unverified.length} legacy trace file(s) in "${shown}" have no archive manifest and were read without checksum verification.`,
+        hint: 'Archive segments pulled with `aid trace pull` carry manifests; legacy flat JSONL files remain readable but are not checksum-verified.',
       }),
     );
   }

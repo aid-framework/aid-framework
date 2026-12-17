@@ -2192,6 +2192,79 @@ describe('observability', () => {
       expect(paths(diagnostics)).toEqual(expectedPaths);
     }
   });
+
+  it('accepts the 0.41 content policy and archive declaration', () => {
+    const document = doc41();
+    Object.assign(document.observability as Record<string, unknown>, {
+      content: 'redacted',
+      contentMaxChars: 16000,
+      archive: {
+        kind: 's3',
+        uriEnv: 'AID_TRACE_ARCHIVE_URI',
+        sampleRate: 0.25,
+        managed: true,
+        retentionDays: 30,
+      },
+    });
+
+    expect(validateSpec(document)).toEqual([]);
+  });
+
+  it('refuses content and archive fields below 0.41 with the version that needs them', () => {
+    const document = doc41();
+    document.specVersion = '0.40';
+    Object.assign(document.observability as Record<string, unknown>, {
+      content: 'redacted',
+      contentMaxChars: 16000,
+      archive: { kind: 'filesystem', uriEnv: 'AID_TRACE_ARCHIVE_URI' },
+    });
+
+    const diagnostics = validateSpec(document);
+
+    expect(codes(diagnostics)).toEqual([
+      DIAGNOSTIC_CODES.notSupported,
+      DIAGNOSTIC_CODES.notSupported,
+      DIAGNOSTIC_CODES.notSupported,
+    ]);
+    expect(paths(diagnostics).sort()).toEqual([
+      'observability.archive',
+      'observability.content',
+      'observability.contentMaxChars',
+    ]);
+  });
+
+  it('refuses malformed archive and content bounds', () => {
+    const cases: readonly [Record<string, unknown>, readonly string[]][] = [
+      [{ content: 'raw' }, ['observability.content']],
+      [{ contentMaxChars: 0 }, ['observability.contentMaxChars']],
+      [{ contentMaxChars: 64001 }, ['observability.contentMaxChars']],
+      [
+        { archive: { kind: 'ftp', uriEnv: 'AID_TRACE_ARCHIVE_URI' } },
+        ['observability.archive.kind'],
+      ],
+      [
+        { archive: { kind: 'filesystem', uriEnv: 'file:///tmp/traces' } },
+        ['observability.archive.uriEnv'],
+      ],
+      [
+        { archive: { kind: 'filesystem', uriEnv: 'AID_TRACE_ARCHIVE_URI', sampleRate: 0 } },
+        ['observability.archive.sampleRate'],
+      ],
+      [
+        { archive: { kind: 'filesystem', uriEnv: 'AID_TRACE_ARCHIVE_URI', retentionDays: 0 } },
+        ['observability.archive.retentionDays'],
+      ],
+    ];
+    for (const [fields, expectedPaths] of cases) {
+      const document = doc41();
+      Object.assign(document.observability as Record<string, unknown>, fields);
+
+      const diagnostics = validateSpec(document);
+
+      expect(codes(diagnostics)).toEqual([DIAGNOSTIC_CODES.schemaViolation]);
+      expect(paths(diagnostics)).toEqual(expectedPaths);
+    }
+  });
 });
 
 describe('the batch surface', () => {
