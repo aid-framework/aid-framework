@@ -28,6 +28,7 @@ import { ConcurrencyLimiter, holdsSlot } from './concurrency.js';
 import {
   type DecideOptions,
   DecisionClient,
+  type DecisionProvider,
   DecisionQuestion,
   type DecisionResponse,
 } from './decisions.js';
@@ -221,9 +222,11 @@ export interface DecisionAsker {
 
 /** The part of a decision a route asks about, mirroring the generated definition. */
 export interface RouteDecision {
+  readonly provider?: DecisionProvider;
   readonly model: string;
   readonly instructions: string;
   readonly criteria?: readonly string[];
+  readonly descriptions?: Readonly<Record<string, string>>;
 }
 
 export interface RouteOptions {
@@ -270,8 +273,8 @@ export function route(options: RouteOptions): CompositeStep {
     maxDepth = MAX_STEP_DEPTH,
     name,
   } = options;
-  const factory = options.clientFactory ?? ((): DecisionAsker => new DecisionClient());
-  let client: DecisionAsker | undefined;
+  const factory = options.clientFactory;
+  const clients = new Map<string, DecisionAsker>();
 
   const run = async function _route(context: PipelineContext): Promise<PipelineContext> {
     const definition = decisions[decision];
@@ -288,8 +291,14 @@ export function route(options: RouteOptions): CompositeStep {
       type: 'choice',
       instructions: definition.instructions,
       ...(definition.criteria === undefined ? {} : { criteria: definition.criteria }),
+      ...(definition.descriptions === undefined ? {} : { descriptions: definition.descriptions }),
     });
-    client ??= factory();
+    const provider = definition.provider ?? 'typesafe';
+    let client = clients.get(provider);
+    if (client === undefined) {
+      client = factory !== undefined ? factory() : new DecisionClient({ provider });
+      clients.set(provider, client);
+    }
     let response: DecisionResponse;
     try {
       response = await client.decide({

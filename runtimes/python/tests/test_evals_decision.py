@@ -148,3 +148,37 @@ def test_a_decision_with_fewer_than_two_levels_cannot_be_scored() -> None:
 
     with pytest.raises(ConfigurationError, match="at least two ordered levels"):
         DecisionScore(single)
+
+
+async def test_zero_indexed_providers_scale_their_weighted_score_onto_the_unit_interval() -> None:
+    definition = DecisionDefinition(
+        id="helpfulness",
+        provider="openai",
+        model="gpt-6-luna",
+        instructions="How helpful is this answer",
+        criteria=("unusable", "partial", "complete"),
+    )
+
+    async def score_with(value: float) -> float:
+        asker = FakeAsker(scored(value))
+        metric = DecisionScore(definition, client_factory=lambda: asker)
+        return (await metric.score(CASE, "answer")).score
+
+    assert await score_with(0.0) == 0.0
+    assert await score_with(0.5) == 0.25
+    assert await score_with(2.0) == 1.0
+
+
+async def test_a_zero_indexed_score_outside_the_levels_raises() -> None:
+    definition = DecisionDefinition(
+        id="helpfulness",
+        provider="gemini",
+        model="gemini-decision-2",
+        instructions="How helpful is this answer",
+        criteria=("unusable", "partial", "complete"),
+    )
+    asker = FakeAsker(scored(2.5))
+    metric = DecisionScore(definition, client_factory=lambda: asker)
+
+    with pytest.raises(EvalError, match=r"outside the declared 0\.\.2 range"):
+        await metric.score(CASE, "answer")

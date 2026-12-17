@@ -142,6 +142,7 @@ describe('an eval metric answered by a score decision', () => {
     expect(source).toContain('from aid_runtime.agents import DecisionDefinition');
     expect(source).toContain('SCORE_DECISION = DecisionDefinition(');
     expect(source).toContain('id="helpfulness"');
+    expect(source).toContain('provider="typesafe"');
     expect(source).toContain('model="jev-1.14.0"');
     expect(source).toContain('instructions="How helpful is this answer"');
     // The criteria are Python strings, not bare names: a tuple of identifiers would raise

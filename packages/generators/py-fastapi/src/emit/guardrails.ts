@@ -159,15 +159,42 @@ export function decisionLabels(decision: DecisionShape): string[] {
   return Array.isArray(criteria) ? [...criteria] : Object.keys(criteria);
 }
 
+/** The label -> description pairs a `choice` decision carries, in IR order. */
+export function decisionDescriptions(decision: DecisionShape): Array<[string, string]> {
+  const criteria = decision.criteria;
+  if (criteria === undefined || Array.isArray(criteria)) return [];
+  return Object.entries(criteria);
+}
+
 /** The `DecisionDefinition(...)` literal for one decision a guardrail asks. */
 export function decisionDefinition(decision: DecisionShape): string {
+  const descriptions = decisionDescriptions(decision);
+  const inner = `${INDENT}${INDENT}`;
+  const pairs = descriptions.map(
+    ([label, description]) => `(${pythonString(label)}, ${pythonString(description)})`,
+  );
+  const inlineDescriptions = `descriptions=${pythonTuple(pairs)}`;
+  const descriptionArguments =
+    descriptions.length === 0
+      ? []
+      : [
+          inner.length + inlineDescriptions.length + 1 <= MAX_LINE
+            ? inlineDescriptions
+            : [
+                'descriptions=(',
+                ...pairs.map((pair) => `${inner}${INDENT}${pair},`),
+                `${inner})`,
+              ].join('\n'),
+        ];
   const arguments_ = [
     `id=${pythonString(decision.id)}`,
+    `provider=${pythonString(decision.provider)}`,
     `model=${pythonString(decision.model)}`,
     `instructions=${pythonString(decision.instructions)}`,
     `criteria=${pythonTuple(decisionLabels(decision).map(pythonString))}`,
+    ...descriptionArguments,
+    `on_error=${pythonString(decision.onError)}`,
   ];
-  const inner = `${INDENT}${INDENT}`;
   return [
     `${INDENT}${pythonString(decision.id)}: DecisionDefinition(`,
     ...arguments_.map((argument) => `${inner}${argument},`),

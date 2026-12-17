@@ -58,9 +58,16 @@ describe('the route emitter', () => {
       [
         '    "topic": DecisionDefinition(',
         '        id="topic",',
+        '        provider="typesafe",',
         '        model="jev-1.14.0",',
         '        instructions="Which part of the product is this question about",',
         '        criteria=("billing", "off_topic", "product"),',
+        '        descriptions=(',
+        '            ("billing", "A question about an invoice or a refund"),',
+        '            ("off_topic", "Anything unrelated"),',
+        '            ("product", "A question about features, pricing, or usage"),',
+        '        ),',
+        '        on_error="block",',
         '    ),',
       ].join('\n'),
     );

@@ -1066,8 +1066,16 @@ export interface AgentShape {
 }
 
 /**
- * The question types Jev answers. Closed on purpose: each one has its own reply shape
- * and its own criteria rule, so a spec may not name a fourth.
+ * The decision vendors the runtime serves. Closed on purpose: each one has its own wire
+ * contract and credentials, so a spec may not name a fourth.
+ */
+export const DECISION_PROVIDERS = ['typesafe', 'openai', 'gemini'] as const;
+
+export type DecisionProvider = (typeof DECISION_PROVIDERS)[number];
+
+/**
+ * The question types decision vendors answer. Closed on purpose: each one has its own
+ * reply shape and its own criteria rule, so a spec may not name a fourth.
  */
 export const DECISION_QUESTION_TYPES = ['choice', 'score', 'noul'] as const;
 
@@ -1082,7 +1090,7 @@ export const DECISION_ON_ERROR = ['allow', 'block'] as const;
 export type DecisionOnError = (typeof DECISION_ON_ERROR)[number];
 
 /**
- * A Jev decision point. Not a provider: there is no chat surface to map onto, so a
+ * A decision point. Not a chat provider: there is no chat surface to map onto, so a
  * decision is a named question that a guardrail, a router, or an eval can ask.
  *
  * `criteria` carries the declared wire shape rather than a normalized one: a `choice`
@@ -1093,7 +1101,7 @@ export type DecisionOnError = (typeof DECISION_ON_ERROR)[number];
 export interface DecisionShape {
   id: string;
   identity: string;
-  provider: 'typesafe';
+  provider: DecisionProvider;
   model: string;
   type: DecisionQuestionType;
   instructions: string;

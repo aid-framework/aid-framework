@@ -113,14 +113,34 @@ describe('a guardrail answered by a decision', () => {
       'export const DECISIONS: ReadonlyMap<string, DecisionDefinition> = new Map([',
     );
     expect(guardrails).toContain("id: 'topical'");
+    expect(guardrails).toContain("provider: 'typesafe'");
     expect(guardrails).toContain("model: 'jev-1.14.0'");
     expect(guardrails).toContain("criteria: ['off_topic', 'product']");
+    expect(guardrails).toContain(
+      "descriptions: { 'off_topic': 'Anything unrelated', 'product': 'A question about features' }",
+    );
+    expect(guardrails).toContain("onError: 'block'");
     expect(guardrails).toContain("decision: 'topical'");
     expect(guardrails).toContain("'off_topic': 'block'");
     expect(guardrails).toContain('minConfidence: 0.6');
     expect(guardrails).toContain(
       'export const ENGINE = new GuardrailEngine(BY_ID, { decisions: DECISIONS });',
     );
+  });
+
+  it('emits a non-default decision provider and its model', () => {
+    const text = specText(DECIDING)
+      .replace('specVersion: "0.7"', 'specVersion: "0.42"')
+      .replace(
+        'provider: typesafe\n    model: jev-1.14.0\n    type: choice',
+        'provider: gemini\n    model: gemini-decision-2\n    type: choice',
+      );
+    const { ir, plan } = buildForSpecText(text);
+
+    expect(codes(ir)).toEqual([]);
+    const guardrails = moduleAt(plan, 'app/generated/guardrails.ts');
+    expect(guardrails).toContain("provider: 'gemini'");
+    expect(guardrails).toContain("model: 'gemini-decision-2'");
   });
 
   it('does not copy a decision nothing asks into the wiring', () => {

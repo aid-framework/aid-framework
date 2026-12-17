@@ -1599,7 +1599,7 @@
       "properties": {
         "id": { "$ref": "#/$defs/identifier" },
         "identity": { "type": "string", "pattern": "^decision:" },
-        "provider": { "enum": ["typesafe"] },
+        "provider": { "enum": ["typesafe", "openai", "gemini"] },
         "model": { "type": "string", "minLength": 1 },
         "type": { "enum": ["choice", "score", "noul"] },
         "instructions": { "type": "string", "minLength": 1 },

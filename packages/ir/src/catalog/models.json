@@ -1,20 +1,37 @@
 {
-  "$comment": "Offline model catalog. Lookups are deterministic and never touch the network. `models` maps a provider model id to its limits and, optionally, a `costProfiles` key. `knowledgeBases` prices a managed knowledge base's Retrieve call per query unit; a null rate means the price has not been verified offline, and the cost gate treats it as unknown rather than free.",
-  "version": "0.2.0",
+  "$comment": "Offline model catalog. Lookups are deterministic and never touch the network. `models` maps a provider model id to its limits and, optionally, a `costProfiles` key. Cost profiles are published standard rates per million tokens; tiered long-context, batch and partner-platform premiums are not modeled, and Claude Haiku 5.5 uses its base tier for prompts up to 100,000 tokens. `knowledgeBases` prices a managed knowledge base's Retrieve call per query unit; a null rate means the price has not been verified offline, and the cost gate treats it as unknown rather than free.",
+  "version": "0.3.0",
   "costProfiles": {
+    "openai-gpt-6.3-astra": { "inputPerMTok": 8, "outputPerMTok": 40 },
+    "openai-gpt-6.2-sol": { "inputPerMTok": 2, "outputPerMTok": 10 },
+    "openai-gpt-6.1-terra": { "inputPerMTok": 1, "outputPerMTok": 5 },
+    "openai-gpt-6-luna": { "inputPerMTok": 0.1, "outputPerMTok": 0.5 },
     "openai-gpt-4o-mini": { "inputPerMTok": 0.15, "outputPerMTok": 0.6 },
     "openai-gpt-4o": { "inputPerMTok": 2.5, "outputPerMTok": 10 },
     "openai-gpt-4.1-mini": { "inputPerMTok": 0.4, "outputPerMTok": 1.6 },
     "openai-gpt-4.1": { "inputPerMTok": 2, "outputPerMTok": 8 },
     "openai-text-embedding-3-small": { "inputPerMTok": 0.02, "outputPerMTok": 0 },
+    "openai-text-embedding-3-large": { "inputPerMTok": 0.13, "outputPerMTok": 0 },
+    "anthropic-claude-fable-5-2": { "inputPerMTok": 8, "outputPerMTok": 40 },
+    "anthropic-claude-opus-5-5": { "inputPerMTok": 4, "outputPerMTok": 20 },
+    "anthropic-claude-sonnet-5-5": { "inputPerMTok": 2, "outputPerMTok": 10 },
+    "anthropic-claude-haiku-5-5": { "inputPerMTok": 0.1, "outputPerMTok": 0.5 },
     "anthropic-claude-3-5-haiku": { "inputPerMTok": 0.8, "outputPerMTok": 4 },
     "anthropic-claude-3-5-sonnet": { "inputPerMTok": 3, "outputPerMTok": 15 },
     "azure-gpt-4o-mini": { "inputPerMTok": 0.165, "outputPerMTok": 0.66 },
+    "bedrock-claude-fable-5-2": { "inputPerMTok": 8, "outputPerMTok": 40 },
+    "bedrock-claude-opus-5-5": { "inputPerMTok": 4, "outputPerMTok": 20 },
+    "bedrock-claude-sonnet-5-5": { "inputPerMTok": 2, "outputPerMTok": 10 },
+    "bedrock-claude-haiku-5-5": { "inputPerMTok": 0.1, "outputPerMTok": 0.5 },
     "bedrock-claude-3-5-haiku": { "inputPerMTok": 0.8, "outputPerMTok": 4 },
     "bedrock-claude-3-5-sonnet": { "inputPerMTok": 3, "outputPerMTok": 15 },
     "bedrock-titan-embed-text-v2": { "inputPerMTok": 0.02, "outputPerMTok": 0 },
+    "google-gemini-4-carbon": { "inputPerMTok": 4, "outputPerMTok": 20 },
+    "google-gemini-4-neon": { "inputPerMTok": 3, "outputPerMTok": 15 },
+    "google-gemini-4-hydrogen": { "inputPerMTok": 1.5, "outputPerMTok": 7.5 },
     "google-gemini-2-5-flash": { "inputPerMTok": 0.3, "outputPerMTok": 2.5 },
     "google-gemini-2-5-pro": { "inputPerMTok": 1.25, "outputPerMTok": 10 },
+    "gemini-gemini-embedding-2": { "inputPerMTok": 0.2, "outputPerMTok": 0 },
     "gemini-gemini-embedding-001": { "inputPerMTok": 0.15, "outputPerMTok": 0 }
   },
   "knowledgeBases": {
@@ -28,6 +45,26 @@
     }
   },
   "models": {
+    "gpt-6.3-astra": {
+      "provider": "openai",
+      "limits": { "contextTokens": 1050000, "maxOutputTokens": 128000 },
+      "costProfiles": ["openai-gpt-6.3-astra"]
+    },
+    "gpt-6.2-sol": {
+      "provider": "openai",
+      "limits": { "contextTokens": 1050000, "maxOutputTokens": 128000 },
+      "costProfiles": ["openai-gpt-6.2-sol"]
+    },
+    "gpt-6.1-terra": {
+      "provider": "openai",
+      "limits": { "contextTokens": 1050000, "maxOutputTokens": 128000 },
+      "costProfiles": ["openai-gpt-6.1-terra"]
+    },
+    "gpt-6-luna": {
+      "provider": "openai",
+      "limits": { "contextTokens": 1050000, "maxOutputTokens": 128000 },
+      "costProfiles": ["openai-gpt-6-luna"]
+    },
     "gpt-4o-mini": {
       "provider": "openai",
       "limits": { "contextTokens": 128000, "maxOutputTokens": 16384 },
@@ -54,6 +91,32 @@
       "costProfiles": ["openai-text-embedding-3-small"],
       "dimensions": 1536
     },
+    "text-embedding-3-large": {
+      "provider": "openai",
+      "limits": { "contextTokens": 8191 },
+      "costProfiles": ["openai-text-embedding-3-large"],
+      "dimensions": 3072
+    },
+    "claude-fable-5-2": {
+      "provider": "anthropic",
+      "limits": { "contextTokens": 1000000, "maxOutputTokens": 128000 },
+      "costProfiles": ["anthropic-claude-fable-5-2"]
+    },
+    "claude-opus-5-5": {
+      "provider": "anthropic",
+      "limits": { "contextTokens": 1000000, "maxOutputTokens": 128000 },
+      "costProfiles": ["anthropic-claude-opus-5-5"]
+    },
+    "claude-sonnet-5-5": {
+      "provider": "anthropic",
+      "limits": { "contextTokens": 1000000, "maxOutputTokens": 128000 },
+      "costProfiles": ["anthropic-claude-sonnet-5-5"]
+    },
+    "claude-haiku-5-5": {
+      "provider": "anthropic",
+      "limits": { "contextTokens": 1000000, "maxOutputTokens": 128000 },
+      "costProfiles": ["anthropic-claude-haiku-5-5"]
+    },
     "claude-3-5-haiku-latest": {
       "provider": "anthropic",
       "limits": { "contextTokens": 200000, "maxOutputTokens": 8192 },
@@ -63,6 +126,26 @@
       "provider": "anthropic",
       "limits": { "contextTokens": 200000, "maxOutputTokens": 8192 },
       "costProfiles": ["anthropic-claude-3-5-sonnet"]
+    },
+    "global.anthropic.claude-fable-5-2": {
+      "provider": "bedrock",
+      "limits": { "contextTokens": 1000000, "maxOutputTokens": 128000 },
+      "costProfiles": ["bedrock-claude-fable-5-2"]
+    },
+    "anthropic.claude-opus-5-5": {
+      "provider": "bedrock",
+      "limits": { "contextTokens": 1000000, "maxOutputTokens": 128000 },
+      "costProfiles": ["bedrock-claude-opus-5-5"]
+    },
+    "anthropic.claude-sonnet-5-5": {
+      "provider": "bedrock",
+      "limits": { "contextTokens": 1000000, "maxOutputTokens": 128000 },
+      "costProfiles": ["bedrock-claude-sonnet-5-5"]
+    },
+    "anthropic.claude-haiku-5-5": {
+      "provider": "bedrock",
+      "limits": { "contextTokens": 1000000, "maxOutputTokens": 128000 },
+      "costProfiles": ["bedrock-claude-haiku-5-5"]
     },
     "anthropic.claude-3-5-haiku-20241022-v1:0": {
       "provider": "bedrock",
@@ -80,6 +163,21 @@
       "costProfiles": ["bedrock-titan-embed-text-v2"],
       "dimensions": 1024
     },
+    "gemini-4-carbon": {
+      "provider": "google",
+      "limits": { "contextTokens": 1048576, "maxOutputTokens": 1000000 },
+      "costProfiles": ["google-gemini-4-carbon"]
+    },
+    "gemini-4-neon": {
+      "provider": "google",
+      "limits": { "contextTokens": 1048576, "maxOutputTokens": 1000000 },
+      "costProfiles": ["google-gemini-4-neon"]
+    },
+    "gemini-4-hydrogen": {
+      "provider": "google",
+      "limits": { "contextTokens": 1048576, "maxOutputTokens": 1000000 },
+      "costProfiles": ["google-gemini-4-hydrogen"]
+    },
     "gemini-2.5-flash": {
       "provider": "google",
       "limits": { "contextTokens": 1048576, "maxOutputTokens": 65536 },
@@ -89,6 +187,12 @@
       "provider": "google",
       "limits": { "contextTokens": 1048576, "maxOutputTokens": 65536 },
       "costProfiles": ["google-gemini-2-5-pro"]
+    },
+    "gemini-embedding-2": {
+      "provider": "gemini",
+      "limits": { "contextTokens": 8192 },
+      "costProfiles": ["gemini-gemini-embedding-2"],
+      "dimensions": 3072
     },
     "gemini-embedding-001": {
       "provider": "gemini",

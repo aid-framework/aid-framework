@@ -98,15 +98,24 @@ from aid_runtime.cost import (
     estimate_prompt_cost_usd,
 )
 from aid_runtime.decisions import (
+    DEFAULT_OPENAI_BASE_URL,
     DEFAULT_TYPESAFE_BASE_URL,
+    GEMINI_BASE_URL_ENV,
+    GEMINI_DECISION_INPUT_USD_PER_MTOK,
     JEV_INPUT_USD_PER_MTOK,
     JEV_MOVING_ALIASES,
+    OPENAI_API_KEY_ENV,
+    OPENAI_BASE_URL_ENV,
+    OPENAI_DECISION_CACHED_INPUT_USD_PER_MTOK,
+    OPENAI_DECISION_INPUT_USD_PER_MTOK,
     TYPESAFE_API_KEY_ENVS,
     TYPESAFE_BASE_URL_ENV,
     DecisionAnswer,
     DecisionClient,
+    DecisionProvider,
     DecisionQuestion,
     DecisionResponse,
+    decision_client_for,
     decision_cost_usd,
     decision_key,
     is_reproducible_model,
@@ -401,7 +410,7 @@ from aid_runtime.types import (
 )
 
 #: Kept in sync with ``pyproject.toml`` by a test, so the two cannot drift.
-__version__ = "0.1.229"
+__version__ = "0.1.230"
 
 __all__ = [
     "AGENT_LABEL",
@@ -419,6 +428,7 @@ __all__ = [
     "DEFAULT_CONTENT_MAX_CHARS",
     "DEFAULT_ENDPOINT_ENV",
     "DEFAULT_GEMINI_BASE_URL",
+    "DEFAULT_OPENAI_BASE_URL",
     "DEFAULT_SYNC_TIMEOUT_SECONDS",
     "DEFAULT_TYPESAFE_BASE_URL",
     "DEFAULT_URI_ENV",
@@ -428,6 +438,8 @@ __all__ = [
     "EVAL_LABEL",
     "EXPORT_KINDS",
     "GEMINI_API_KEY_ENV",
+    "GEMINI_BASE_URL_ENV",
+    "GEMINI_DECISION_INPUT_USD_PER_MTOK",
     "GEN_AI_OPERATION_CHAT",
     "GEN_AI_OPERATION_EXECUTE_TOOL",
     "GEN_AI_OPERATION_INVOKE_AGENT",
@@ -443,6 +455,10 @@ __all__ = [
     "MAX_STEP_DEPTH",
     "METADATA_TOKEN_URL",
     "METRIC_NAMES",
+    "OPENAI_API_KEY_ENV",
+    "OPENAI_BASE_URL_ENV",
+    "OPENAI_DECISION_CACHED_INPUT_USD_PER_MTOK",
+    "OPENAI_DECISION_INPUT_USD_PER_MTOK",
     "OTLP_EXTRA",
     "PRINCIPAL_KEY",
     "REDACTED_FORMAT",
@@ -498,6 +514,7 @@ __all__ = [
     "DatasetRun",
     "DecisionAnswer",
     "DecisionClient",
+    "DecisionProvider",
     "DecisionQuestion",
     "DecisionResponse",
     "DeepAgentsEngineError",
@@ -684,6 +701,7 @@ __all__ = [
     "configure_metrics",
     "content_capture_enabled",
     "create_store",
+    "decision_client_for",
     "decision_cost_usd",
     "decision_key",
     "default_bedrock_base_url",

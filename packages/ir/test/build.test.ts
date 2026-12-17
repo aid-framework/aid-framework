@@ -282,6 +282,33 @@ describe('buildIR', () => {
     expect(triage.onError).toBe('block');
   });
 
+  it('carries the OpenAI and Gemini decision providers through the build', () => {
+    const { ir: built } = buildIR({
+      specVersion: '0.42',
+      project: { name: 'decisions' },
+      decisions: {
+        triage: {
+          provider: 'openai',
+          model: 'gpt-6-luna',
+          type: 'choice',
+          instructions: 'Which queue should handle this ticket',
+          criteria: { technical: 'A bug report', billing: 'Money movement' },
+        },
+        quality: {
+          provider: 'gemini',
+          model: 'gemini-decision-2',
+          type: 'score',
+          instructions: 'Rate the answer',
+          criteria: ['bad', 'good'],
+        },
+      },
+    });
+
+    expect(byId(built.decisions, 'triage').provider).toBe('openai');
+    expect(byId(built.decisions, 'quality').provider).toBe('gemini');
+    expect(byId(built.decisions, 'quality').model).toBe('gemini-decision-2');
+  });
+
   it('keeps decisions present and empty for a document that declares none', () => {
     const { ir: built } = buildIR({ specVersion: '0.1', project: { name: 'p' } });
     expect(built.decisions).toEqual([]);

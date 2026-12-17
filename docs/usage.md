@@ -218,7 +218,7 @@ Covers:
 - **Unprotected routes are refused**
 - **Bedrock Guardrails as the guardrail engine**
 - **Vertex AI Model Armor as the guardrail engine**
-- **Jev-backed decisions**
+- **Decision-backed points**
 - **A decision-backed guardrail**
 
 ## Evals and quality gates

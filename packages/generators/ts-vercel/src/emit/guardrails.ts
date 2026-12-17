@@ -126,14 +126,38 @@ export function decisionLabels(decision: DecisionShape): string[] {
   return Array.isArray(criteria) ? [...criteria] : Object.keys(criteria);
 }
 
+/** The label -> description pairs a `choice` decision carries, in IR order. */
+export function decisionDescriptions(decision: DecisionShape): Array<[string, string]> {
+  const criteria = decision.criteria;
+  if (criteria === undefined || Array.isArray(criteria)) return [];
+  return Object.entries(criteria);
+}
+
 /** The `DecisionDefinition` literal for one decision a guardrail asks. */
 export function decisionDefinition(decision: DecisionShape, indent = ''): string {
+  const descriptions = decisionDescriptions(decision);
   return objectLiteral(
     [
       ['id', stringLiteral(decision.id)],
+      ['provider', stringLiteral(decision.provider)],
       ['model', stringLiteral(decision.model)],
       ['instructions', stringLiteral(decision.instructions)],
       ['criteria', stringArray(decisionLabels(decision))],
+      ...(descriptions.length === 0
+        ? []
+        : ([
+            [
+              'descriptions',
+              objectLiteral(
+                descriptions.map(
+                  ([label, description]) =>
+                    [stringLiteral(label), stringLiteral(description)] as const,
+                ),
+                `${indent}  `,
+              ),
+            ],
+          ] as const)),
+      ['onError', stringLiteral(decision.onError)],
     ],
     indent,
   );

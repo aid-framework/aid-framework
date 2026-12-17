@@ -509,9 +509,9 @@ export const SHIPPED_FEATURES = [
       path: 'packages/generators/py-fastapi/src/emit/guardrails.ts',
       marker: 'decisionLabels',
     },
-    title: 'Jev-backed decisions',
+    title: 'Decision-backed points',
     detail:
-      'A named question with its own reply shape, answered by TypeSafe AI Jev, and referenced by guardrails, routers and evals.',
+      'A named question with its own reply shape, answered by TypeSafe AI Jev, the OpenAI Decisions API or the Gemini Decisions API, and referenced by guardrails, routers and evals.',
     declaredBy: 'decisions[]',
     href: './reference/spec.md#decision',
     since: '0.1.88',

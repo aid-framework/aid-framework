@@ -312,9 +312,10 @@ guardrails:
 `onDecision` must map every label the decision can return, `allow` is the one outcome that
 lets the payload through, and `minConfidence` fails an answer closed when the model is less
 sure than that. A reference to an undeclared or non-`choice` decision is rejected, as is an
-`onDecision` key the decision never returns. `minConfidence` needs an answer that carries a
-confidence, so it is rejected over a `noul` decision - whose answer has none - and a run
-fails closed if an answer ever arrives without one. `redact` is not available here: a
+`onDecision` key the decision never returns. `minConfidence` needs a portable confidence, so
+it is rejected over a `noul` decision: Jev returns no confidence on `noul` while Gemini may,
+and a check that cannot rely on one provider is not a check. A run fails closed if a
+`choice` answer ever arrives without a confidence. `redact` is not available here: a
 decision returns a verdict, not a masked payload.
 
 ## `decisions`
@@ -337,24 +338,34 @@ A decision is a sealed question answered by one model on one call - a classifier
 prompt you can shape. `type` is `choice` (pick one criterion), `score` (rank each criterion,
 2-10 of them) or `noul` (yes/no membership in `instructions`, with no confidence). `choice`
 takes a label-to-description map; `score` takes a list. `noul` takes neither - a confidence
-on a membership question is a number that means nothing.
+on a membership question is not portable across decision vendors.
 
-`provider` is `typesafe` and `model` names a Jev version such as `jev-1.14.0`. A moving alias
-(`jev-latest`, `jev-preview`) is legal in the declaration - interactive routing may deliberately
-want the newest model - but an eval reference refuses one, because a recorded decision has to name
-the exact model that produced it. A `score` decision is also usable as an eval metric, where its
-ordered criteria turn a prediction into a `0..1` score. Decisions are not `models` entries, so
-they cannot be aliased, budgeted, or swapped by an eval. `onError` is `block` (default) or
-`allow`, and it is declared rather than inferred: a billing decision that silently degrades to
-"allow" fails open in the one place correctness matters. It answers only whether a guardrail's
-check keeps its gate closed when the call itself fails - a throw, no answer, or no choice. It does
-not excuse an answer the guardrail cannot act on: a label `onDecision` does not map, or a
-confidence under `minConfidence`, still blocks. A `route` and an eval metric also fail the run
-regardless of the posture, because neither has an arm or a score to fall back on.
+`provider` selects the decision vendor: `typesafe` (TypeSafe AI Jev, since 0.6), `openai`
+(OpenAI Decisions API, from 0.42) or `gemini` (Gemini Decisions API, from 0.42). `model` names
+the vendor's pinned decision model: a Jev version such as `jev-1.14.0`, OpenAI `gpt-6-luna`, or
+Gemini `gemini-decision-2` / `gemini-decision-1`. A Jev moving alias (`jev-latest`, `jev-preview`)
+is legal in the declaration - interactive routing may deliberately want the newest model - but an
+eval reference refuses one, because a recorded decision has to name the exact model that produced
+it. OpenAI and Gemini decision model ids are pinned. A `score` decision is also usable as an eval
+metric, where its ordered criteria turn a prediction into a `0..1` score. Jev positions levels at
+`1..n`, while OpenAI and Gemini Decisions index levels from `0` and may return the probability-weighted
+mean between levels; the runtime normalizes both onto the same unit interval. Decisions are not
+`models` entries, so they cannot be aliased, budgeted, or swapped by an eval. `onError` is
+`block` (default) or `allow`, and it is declared rather than inferred: a billing decision that
+silently degrades to "allow" fails open in the one place correctness matters. It answers only
+whether a guardrail's check keeps its gate closed when the call itself fails - a throw, no
+answer, or no choice. It does not excuse an answer the guardrail cannot act on: a label
+`onDecision` does not map, or a confidence under `minConfidence`, still blocks. A `route` and an
+eval metric also fail the run regardless of the posture, because neither has an arm or a score
+to fall back on.
 
-Jev bills input tokens at $0.042 per million and states that output tokens are free, so a
-decision is priced from its input count alone. The client records `aid.cost.usd` on the decision
-span, which means `aid cost` reports a route or guardrail call instead of counting it as unpriced.
+Each client authenticates from its provider's environment variable: `TYPESAFE_API_KEY` (or
+`TYPESAFE_AI_API_KEY`), `OPENAI_API_KEY`, or `GEMINI_API_KEY`. Jev bills input tokens at $0.042
+per million, OpenAI Decisions bills uncached input at $0.10 per million and cached input at $0.01
+per million, and Gemini Decisions bills input at $0.10 per million; all three return free output
+tokens, so a decision is priced from its input count. The client records `aid.cost.usd` on the
+decision span, which means `aid cost` reports a route or guardrail call instead of counting it as
+unpriced.
 
 ## `memory`
 

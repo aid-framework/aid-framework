@@ -159,9 +159,13 @@ describe('the route composite', () => {
 
     expect(text).toContain('const DECISIONS: Record<string, RouteDecision> = {');
     expect(text).toContain(
-      "  'topic': {\n    model: 'jev-1.14.0',\n" +
+      "  'topic': {\n    provider: 'typesafe',\n    model: 'jev-1.14.0',\n" +
         "    instructions: 'Which part of the product is this question about',\n" +
-        "    criteria: ['billing', 'off_topic', 'product'],\n  },",
+        "    criteria: ['billing', 'off_topic', 'product'],\n" +
+        "    descriptions: {\n      'billing': 'A question about an invoice',\n" +
+        "      'off_topic': 'Anything unrelated',\n" +
+        "      'product': 'A question about features',\n    },\n" +
+        "    onError: 'block',\n  },",
     );
     expect(text).toContain('type RouteDecision,');
   });
@@ -215,7 +219,7 @@ describe('the route composite', () => {
 
     expect(text).toContain("    otherwise: new Pipeline([['reply', demoStep0Default0ReplyStep]]),");
     expect(text).toContain("    as: 'path',");
-    expect(text).not.toContain("    'off_topic':");
+    expect(text).not.toContain("'off_topic': new Pipeline");
   });
 });
 

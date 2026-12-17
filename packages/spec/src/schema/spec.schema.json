@@ -51,7 +51,8 @@
         "0.38",
         "0.39",
         "0.40",
-        "0.41"
+        "0.41",
+        "0.42"
       ]
     },
     "profile": {
@@ -132,7 +133,7 @@
       "additionalProperties": { "$ref": "#/$defs/guardrail" }
     },
     "decisions": {
-      "description": "Decision points answered by TypeSafe AI Jev: a named question with its own reply shape, referenced by guardrails, routers and evals. Declarable from spec v0.6. A decision is not a provider, because Jev has no chat surface: it returns a typed answer rather than text. `choice` and `score` require `criteria`; `noul` forbids it. A pinned model version is the reproducible choice; an eval reference refuses a moving alias, while interactive routing may use one.",
+      "description": "Decision points answered by a decision vendor: a named question with its own reply shape, referenced by guardrails, routers and evals. Declarable from spec v0.6. Providers are `typesafe` (TypeSafe AI Jev), `openai` (OpenAI Decisions API) and `gemini` (Gemini Decisions API); the OpenAI and Gemini providers are declarable from spec v0.42. A decision is not a chat provider: it returns typed answers rather than text. `choice` and `score` require `criteria`; `noul` forbids it. A pinned model version is the reproducible choice; an eval reference refuses a moving alias, while interactive routing may use one.",
       "type": "object",
       "minProperties": 1,
       "propertyNames": { "$ref": "#/$defs/name" },
@@ -1691,17 +1692,17 @@
       "additionalProperties": false,
       "properties": {
         "provider": {
-          "description": "The decision vendor. Closed: `typesafe` is the only one the runtime serves.",
-          "const": "typesafe"
+          "description": "The decision vendor: `typesafe` (TypeSafe AI Jev), `openai` (OpenAI Decisions API) or `gemini` (Gemini Decisions API). `openai` and `gemini` require specVersion 0.42 or later.",
+          "enum": ["typesafe", "openai", "gemini"]
         },
         "model": {
-          "description": "A pinned Jev version such as `jev-1.14.0`. Moving aliases (`jev-latest`, `jev-preview`) are refused inside `evals`, where a score must be reproducible.",
+          "description": "The vendor's pinned decision model id: a Jev version such as `jev-1.14.0`, OpenAI `gpt-6-luna`, or Gemini `gemini-decision-2` / `gemini-decision-1`. Moving aliases (`jev-latest`, `jev-preview`) are refused inside `evals`, where a score must be reproducible.",
           "type": "string",
           "minLength": 1
         },
         "type": { "enum": ["choice", "score", "noul"] },
         "instructions": {
-          "description": "The question, in one sentence. Not a prompt template: Jev does not carry a conversation.",
+          "description": "The question, in one sentence. Not a prompt template: decision vendors do not carry a conversation.",
           "type": "string",
           "minLength": 1
         },

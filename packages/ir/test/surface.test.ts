@@ -152,6 +152,35 @@ describe('the offline catalog', () => {
     expect(priced).toBeDefined();
   });
 
+  it('carries the current first-party models and their published list rates', () => {
+    expect(catalogModel('gpt-6.3-astra')?.limits).toEqual({
+      contextTokens: 1050000,
+      maxOutputTokens: 128000,
+    });
+    expect(catalogCostProfile('gpt-6.3-astra')?.profile).toEqual({
+      inputPerMTok: 8,
+      outputPerMTok: 40,
+    });
+    expect(catalogCostProfile('gpt-6-luna')?.id).toBe('openai-gpt-6-luna');
+    expect(catalogCostProfile('claude-sonnet-5-5')?.profile).toEqual({
+      inputPerMTok: 2,
+      outputPerMTok: 10,
+    });
+    expect(catalogModel('claude-fable-5-2')?.limits?.contextTokens).toBe(1000000);
+    expect(catalogCostProfile('gemini-4-hydrogen')?.profile).toEqual({
+      inputPerMTok: 1.5,
+      outputPerMTok: 7.5,
+    });
+    expect(catalogModel('gemini-embedding-2')).toMatchObject({
+      provider: 'gemini',
+      dimensions: 3072,
+    });
+    expect(catalogCostProfile('text-embedding-3-large')?.profile).toEqual({
+      inputPerMTok: 0.13,
+      outputPerMTok: 0,
+    });
+  });
+
   it('prices every catalogued Gemini model, including the embedder', () => {
     // `gemini` names the wire the Gemini API adapter speaks, so its models are
     // catalogued beside the Vertex-served ones. The embedder carries `dimensions`

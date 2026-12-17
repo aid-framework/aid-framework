@@ -1336,10 +1336,13 @@ function decisionConstants(ir: IR, pipeline: PipelineShape): string {
         : Array.isArray(criteria)
           ? [...criteria]
           : Object.keys(criteria);
+    const descriptions =
+      criteria === undefined || Array.isArray(criteria) ? [] : Object.entries(criteria);
     return [
       literal(id),
       objectLiteral(
         [
+          ['provider', literal(decision.provider)],
           ['model', literal(decision.model)],
           ['instructions', literal(decision.instructions)],
           ...(labels === undefined
@@ -1353,6 +1356,20 @@ function decisionConstants(ir: IR, pipeline: PipelineShape): string {
                   ),
                 ] as const,
               ]),
+          ...(descriptions.length === 0
+            ? []
+            : [
+                [
+                  'descriptions',
+                  objectLiteral(
+                    descriptions.map(
+                      ([label, description]) => [literal(label), literal(description)] as const,
+                    ),
+                    '    ',
+                  ),
+                ] as const,
+              ]),
+          ['onError', literal(decision.onError)],
         ],
         '  ',
       ),

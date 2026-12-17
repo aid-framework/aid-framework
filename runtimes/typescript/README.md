@@ -89,7 +89,7 @@ nesting (`MAX_STEP_DEPTH`).
 | Errors | `AidRuntimeError` and 25 subclasses | One base, so an app catches framework refusals in one place |
 | Gateway | `ModelGateway`, `estimateUsage` | Pinned aliases, capability negotiation, ordered fallback, budget preflight |
 | Providers | `OpenAICompatibleProvider`, `FakeProvider`, `supports` | One HTTP adapter, one deterministic fake, plus the `Provider` protocol |
-| Decisions | `DecisionClient`, `DecisionQuestion`, `decisionKey` | TypeSafe AI (Jev) typed decisions: `choice`, `score`, and `noul` answers |
+| Decisions | `DecisionClient`, `DecisionQuestion`, `decisionKey` | TypeSafe AI Jev, OpenAI Decisions, or Gemini Decisions typed decisions: `choice`, `score`, and `noul` answers |
 | Cost | `Budget`, `CostLedger`, `estimateCostUsd` | Pre-call enforcement, per-call ledger entries, spend summaries |
 | Tracing | `getTracer`, `llmSpan`, `recordUsage`, `recordCost`, `recordException` | OTel GenAI semantic conventions; AID values namespaced `aid.*` |
 | Prompts | `PromptRegistry`, `PromptTemplate`, `Example` | Versioned registry, typed rendering, few-shot assembly |
@@ -136,14 +136,16 @@ and a route that requires streaming on them is refused rather than buffered.
 
 ## Decisions are not chat
 
-`DecisionClient` calls TypeSafe AI's Jev (`POST /v1/systemone`), which takes a state plus typed questions and
-returns typed answers instead of prose. It is deliberately not in `providers/`: every provider there maps
-messages to text, and Jev has no text surface, so a pipeline cannot select it as the model that writes an answer.
+`DecisionClient` takes a state plus typed questions and returns typed answers instead of prose. It is
+deliberately not in `providers/`: every provider there maps messages to text, and decision vendors have no text
+surface, so a pipeline cannot select one as the model that writes an answer. `provider` selects the wire:
+`typesafe` (the default, `POST /v1/systemone`), `openai` (`POST /v1/decisions`) or `gemini`
+(`POST /v1beta/decisions`).
 
 ```ts
 import { DecisionClient, DecisionQuestion } from '@aid-framework/runtime';
 
-const client = new DecisionClient();
+const client = new DecisionClient({ provider: 'typesafe' });
 const response = await client.decide({
   model: 'jev-1.14.0',
   state: { message },
@@ -152,17 +154,19 @@ const response = await client.decide({
       type: 'choice',
       instructions: 'Which team should handle this',
       criteria: ['billing', 'technical'],
+      descriptions: { billing: 'Money owed or refunded', technical: 'Product broken' },
     }),
   },
 });
 response.answers.triage?.choice;
 ```
 
-The key is `TYPESAFE_API_KEY` (Vercel's spelling, `TYPESAFE_AI_API_KEY`, is accepted too); `TYPESAFE_BASE_URL`
-overrides the host. Two rules matter more than they look: a `noul` answer carries `noul` and **no confidence
-field at all**, so a branch on confidence must refuse it rather than default to zero; and
-`decide({ ..., reproducible: true })` refuses the moving aliases `jev-latest` and `jev-preview`, which is what
-eval scoring needs. Only 429/529 are retried, honouring `retry-after`.
+Keys are `TYPESAFE_API_KEY` (or `TYPESAFE_AI_API_KEY`), `OPENAI_API_KEY`, and `GEMINI_API_KEY`;
+`TYPESAFE_BASE_URL`, `OPENAI_BASE_URL`, and `GEMINI_BASE_URL` override the hosts. A Jev `noul` answer carries no
+confidence field, and a branch on confidence must refuse it rather than default to zero; OpenAI maps `noul` to a
+`predicate`, while Gemini returns a `noul` answer that may include confidence. `decide({ ..., reproducible: true })`
+refuses Jev's moving aliases `jev-latest` and `jev-preview`, which is what eval scoring needs. Jev retries
+429/529 and OpenAI/Gemini retry their transient errors, honouring `retry-after`.
 
 ## Evals gate on statistics, not equality
 

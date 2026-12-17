@@ -4,7 +4,7 @@ description: "What ships out of the box, which cloud runs each deployment target
 
 # Features
 
-The provider and cloud lists are read from the declarations the compiler enforces, not maintained by hand. Everything else is a registry that a test holds to those declarations and to the release that first shipped each entry. The spec language is at `0.41`.
+The provider and cloud lists are read from the declarations the compiler enforces, not maintained by hand. Everything else is a registry that a test holds to those declarations and to the release that first shipped each entry. The spec language is at `0.42`.
 
 ## Deployment targets
 
@@ -45,31 +45,31 @@ The **Catalog** count is not coverage of the provider. `models[]` requires only 
 - **Adapter:** `AnthropicProvider`
 - **Advertises:** tools, structured output, streaming
 - **Refuses:** embeddings (`AnthropicProvider` does not advertise `EMBEDDINGS`).
-- **Catalog:** 2 models, 2 priced
+- **Catalog:** 6 models, 6 priced
 
 ### `bedrock`
 
 - **Adapter:** `BedrockProvider`
 - **Advertises:** tools, structured output, streaming, embeddings
-- **Catalog:** 3 models, 3 priced
+- **Catalog:** 7 models, 7 priced
 
 ### `gemini`
 
 - **Adapter:** `GeminiProvider`
 - **Advertises:** tools, structured output, streaming, embeddings
-- **Catalog:** 1 model, 1 priced
+- **Catalog:** 2 models, 2 priced
 
 ### `google`
 
 - **Adapter:** `VertexProvider`
 - **Advertises:** tools, structured output, streaming, embeddings
-- **Catalog:** 2 models, 2 priced
+- **Catalog:** 5 models, 5 priced
 
 ### `openai`
 
 - **Adapter:** `OpenAICompatibleProvider`
 - **Advertises:** tools, structured output, streaming, embeddings
-- **Catalog:** 5 models, 5 priced
+- **Catalog:** 10 models, 10 priced
 
 ### `openai-compatible`
 
@@ -349,9 +349,9 @@ A container deployment emits the Dockerfile and the release workflow that builds
 - **Reference:** [spec](./reference/spec.md#image)
 - **Since:** `0.1.70`
 
-### Jev-backed decisions
+### Decision-backed points
 
-A named question with its own reply shape, answered by TypeSafe AI Jev, and referenced by guardrails, routers and evals.
+A named question with its own reply shape, answered by TypeSafe AI Jev, the OpenAI Decisions API or the Gemini Decisions API, and referenced by guardrails, routers and evals.
 
 - **Turned on by:** `decisions[]`
 - **What exists:** a generator writes it into the tree (`packages/generators/py-fastapi/src/emit/guardrails.ts`)
