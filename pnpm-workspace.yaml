@@ -39,10 +39,10 @@ overrides:
   # bypassed by prototype pollution. 0.19 is the patched line.
   micromark-extension-math>katex: 0.19.1
   # vitepress 1.6 is the latest release and still pins vite ^5, which has no
-  # patched 5.x. vite 6.4.4 fixed the launch-editor and `server.fs` advisories
-  # but gained a new one with no fix, so this pins 7.3.7: the first line clear
-  # of every published vite advisory. It also moves esbuild past 0.21 (the
-  # dev-server request-forwarding advisory). The docs job builds with it, which
-  # is what CI verifies.
-  vitepress>vite: 7.3.7
+  # patched 5.x. vite 7.3.8 fixes the dev-server arbitrary-code-execution
+  # advisory (GHSA-p4f5-76q4-ffq7 / CVE-2026-140097) and stays on the first
+  # line clear of every published vite advisory. It also moves esbuild past
+  # 0.21 (the dev-server request-forwarding advisory). The docs job builds with
+  # it, which is what CI verifies.
+  vitepress>vite: 7.3.8
 
