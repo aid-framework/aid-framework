@@ -28,7 +28,230 @@ Floci is not an official AWS product; there is no official emulator for ECS, ALB
 Secrets Manager. Postgres is the official container and the generated app installs the
 published runtime from PyPI exactly as a normal build does.
 
-## Architecture
+## Generated application architecture
+
+This section describes the two Python templates as real projects: how an application is
+created from a spec, what the generated app does, and which AWS resources the generated
+OpenTofu stack creates for it. The mock-cloud harness used by this folder is described in
+the next section.
+
+### How an application is created
+
+```mermaid
+flowchart LR
+  Template["aid init --template standard|enterprise<br/>writes app/app.spec.yaml"] --> Spec["app/app.spec.yaml"]
+  Spec --> Gen["aid gen"]
+  Gen --> Generated["app/generated/**<br/>generator-owned Python tier"]
+  Gen --> Business["app/business/**<br/>user-owned tools and prompt overrides"]
+  Gen --> Scaffold["pyproject.toml, requirements.txt,<br/>.github/workflows, tests/<br/>scaffold-once tier"]
+  Gen --> Manifest["app/aid.manifest.json<br/>hashes of generated files"]
+  Spec --> InfraGen["aid infra gen --cloud aws --iac tofu"]
+  InfraGen --> Modules["infra/generated/**<br/>container, audit and other modules + deploy tfvars"]
+  InfraGen --> EnvRoot["infra/envs/dev/{main.tf,variables.tf}<br/>scaffold-once environment root"]
+```
+
+- `aid init --template standard|enterprise` writes `app/app.spec.yaml`, a README and the
+  project scaffold. `--gen` lowers the spec through the gates and runs generation in the
+  same command.
+- `aid gen` emits the generator-owned `app/generated/**` tier: FastAPI routers, pipeline
+  step modules, agent router, guardrail table, prompt renderers, typed schemas and
+  contracts, model-gateway metadata, dependency wiring, observability helpers, evals and,
+  for a container deployment, `app/generated/Dockerfile`. It records their hashes in
+  `app/aid.manifest.json`; `aid gen --check` fails on drift.
+- User-owned files are created once and never overwritten: `app/main.py` (the FastAPI
+  assembly and health endpoint), `app/business/**` (tool handlers and prompt overrides) and
+  the scaffold files such as `pyproject.toml` and `.github/workflows/`. A template supplies
+  the spec; files the generator cannot reproduce from the spec stay with the developer.
+- `aid infra gen --cloud aws --iac tofu` reads the spec's deployments and emits the
+  OpenTofu modules under `infra/generated/` plus `infra/generated/deploy.auto.tfvars.json`.
+  It also scaffolds `infra/envs/<env>` once with the provider and module calls; the
+  environment root is owned by the operator afterwards.
+
+### Application runtime
+
+Both templates target `py-fastapi` and build a single FastAPI service that runs on port
+8080 inside the generated image:
+
+| Layer | Standard app | Enterprise app |
+| --- | --- | --- |
+| ASGI entrypoint | `app/main.py` mounts the generated pipeline router, `/healthz` and the observability lifecycle | Same, plus the generated `agent_router` |
+| Pipeline | `POST /respond` → prompt `respond` → model `fast` (`gpt-4o-mini`) → typed `Answer` | Same, with prompt `respond` v2 and `Answer` |
+| Pipeline guardrails | Input guardrail (`prompt-injection`) and output guardrail (`pii-detect`); a block returns HTTP 400 before or after the model call | Input guardrail (`pii-detect`, `prompt-injection`), output guardrail (`pii-detect`) and tool-call guardrail (`pii-detect`) on `apply_change` |
+| Agents | `assistant_agent`: prompt `assistant_instructions`, model `fast`, input guard, 4 max steps, cost budget 0.02, no tools | `assistant_agent`: prompt `assistant_instructions`, model `fast`, tool `apply_change`, input guard, 8 max steps, cost budget 2.5, human-in-the-loop approval unless the caller has role `auto_approver` |
+| Agent HTTP surface | `agents.py` emits `agent_router` with `POST /agents/{agent_id}/run`, `POST /agents/resume` and stored-run resume routes; the user-owned entrypoint chooses which generated routers to mount | Same routes; the enterprise entrypoint mounts both the pipeline and agent routers, authenticated by the generated OIDC verifier |
+| Identity | No generated verifier; the pipeline route is open | `identity.verifiedBy: aid` verifies RS256 bearer tokens against `https://login.example.com` and audience `aid-base` (JWKS at `/.well-known/jwks.json`); missing, malformed, expired, wrong-issuer/audience/key or unsigned tokens get an opaque 401 |
+| Tools | None | `apply_change` (write-side-effect, requires confirmation, `auth: isAuthenticated() and hasScope('app:write')`); the handler is user-owned code in `app/business/tools/apply_change.py` |
+| State | None | `state.kind: postgres` for app state and agent state, with `DATABASE_URL`, `AID_CHECKPOINT_KEY`, 30-minute checkpoint TTL and the runtime `pgvector` extra |
+| Observability | Generated lifecycle helpers start/stop tracing for the deployment | OTLP trace export configured with `OTEL_EXPORTER_OTLP_ENDPOINT`, feedback signals with request redaction, 90-day retention metadata |
+| Deployment profile | `api`: container on AWS `us-east-1`, public ingress, unrestricted task egress, secret `OPENAI_API_KEY` | `prod`: container on AWS `eu-central-1`, internal ingress from `10.0.0.0/8`, declared-only egress, CloudWatch audit sink with 400-day retention, approvals metadata (`security`, `platform`, at least 2), secrets `OPENAI_API_KEY`, `DATABASE_URL` and `AID_CHECKPOINT_KEY` |
+
+The generated app imports `aid-runtime-python` for model access, prompt rendering,
+guardrails, the agent loop, tool policy, checkpoint signing, the Postgres store and
+observability. `pyproject.toml` selects the runtime extras the spec needs (for example
+`otlp`, `identity` and `pgvector`); the generated Dockerfile installs the project, runs it
+as non-root user `aid` (uid 10001) and exposes port 8080 with an HTTP health check on
+`/healthz`.
+
+### Standard request path
+
+```mermaid
+sequenceDiagram
+  participant Client
+  participant ALB as AWS ALB (HTTP :80)
+  participant App as ECS Fargate task :8080
+  participant Guard as Generated guardrails
+  participant Model as OpenAI-compatible provider
+
+  Client->>ALB: POST /respond
+  ALB->>App: forward by listener rule /respond
+  App->>Guard: input guardrail on request
+  alt input guard blocks
+    Guard-->>Client: HTTP 400 (guardrail named in detail)
+  else input allowed
+    App->>Model: chat completion for prompt respond using OPENAI_API_KEY
+    Model-->>App: structured Answer
+    App->>Guard: output guardrail on answer
+    alt output guard blocks
+      Guard-->>Client: HTTP 400 (guardrail named in detail)
+    else output allowed
+      App-->>Client: HTTP 200 Answer
+    end
+  end
+```
+
+Requests to any path with no generated route reach the ALB's default fixed-response action
+and get HTTP 404 `no route`; they never reach the app. The container runs one desired task
+behind an IP target group whose health check calls `/healthz` on port 8080.
+
+### Enterprise agent and approval path
+
+```mermaid
+sequenceDiagram
+  participant Caller
+  participant ALB as Internal ALB
+  participant App as Enterprise ECS task
+  participant IdP as OIDC issuer / JWKS
+  participant Model as Model provider
+  participant PG as Postgres (DATABASE_URL)
+  participant Tool as apply_change handler
+
+  Caller->>ALB: POST /agents/assistant_agent/run (Bearer JWT)
+  ALB->>App: forward by /agents/* rule
+  App->>IdP: fetch JWKS / verify signature, issuer, audience, expiry
+  IdP-->>App: public keys
+  alt token invalid
+    App-->>Caller: opaque 401 + WWW-Authenticate: Bearer
+  else token valid
+    App->>PG: load agent state / check budget
+    App->>Model: plan with tools [apply_change]
+    Model-->>App: apply_change tool call
+    App->>PG: store signed checkpoint and pending run
+    App-->>Caller: paused run with checkpoint and run_id
+    Note over Caller,Tool: Later, the approver calls /agents/resume or /agents/runs/{run_id}/resume
+    Caller->>App: resume with checkpoint or stored run_id
+    App->>PG: claim nonce / run, verify subject, signature and tool policy
+    alt denied, tampered, foreign subject or replayed
+      App-->>Caller: opaque 403 with no tool execution
+    else approved
+      App->>Tool: execute once with validated ChangeRequest
+      Tool->>PG: persist the application's write side effect
+      Tool-->>App: ChangeRequest result
+      App->>Model: send tool result
+      Model-->>App: final agent answer
+      App-->>Caller: completed run
+    end
+  end
+```
+
+The runtime enforces OIDC, tool authorization (`hasScope('app:write')`), the
+`requiresConfirmation` rule and single-use signed checkpoints before the user-owned
+`apply_change` body runs. A run started by a caller without the `auto_approver` role pauses
+for human approval; rejection resumes without executing the tool.
+
+### AWS cloud architecture generated for the app
+
+```mermaid
+flowchart TB
+  Client["API client"] -->|"HTTP :80"| ALB
+
+  subgraph AWS["AWS account (region from the deployment)"]
+    subgraph VPC["Generated two-AZ VPC (vpc_cidr)"]
+      ALB["Application Load Balancer<br/>listener HTTP :80"]
+      Rules["Listener rules<br/>/respond, /agents/*<br/>default fixed 404"]
+      TG["Target group<br/>IP targets, HTTP :8080<br/>health check /healthz"]
+      subgraph Public["Public subnets x2"]
+        NAT["NAT gateway + EIP"]
+      end
+      subgraph Private["Private subnets x2"]
+        Task["ECS Fargate task<br/>app container :8080<br/>non-root aid user"]
+      end
+      IGW["Internet gateway"]
+      SG["Security groups<br/>alb ingress + task ingress/egress"]
+    end
+
+    ECS["ECS cluster + service<br/>desired count 1"] --> Task
+    TaskDef["ECS task definition<br/>Fargate / awsvpc 512 CPU, 1024 MB"] --> Task
+    Logs["CloudWatch Log Group<br/>service logs, 30-day retention"]
+    Audit["CloudWatch Log Group<br/>audit, 400 days (enterprise)"]
+    IAM["IAM execution role<br/>+ secret-read policy<br/>and task role"]
+    Secrets["Secrets Manager ARNs<br/>OPENAI_API_KEY<br/>DATABASE_URL, AID_CHECKPOINT_KEY"]
+    TV["OpenTofu state + tfvars<br/>image_uris, secret_arns,<br/>network and sizing inputs"]
+  end
+
+  Rules --> ALB
+  ALB --> TG --> Task
+  Task -->|"awslogs"| Logs
+  Secrets -.->|"resolved into task env"| Task
+  IAM -.-> Task
+  TV -.-> AWS
+  Task -->|"HTTPS :443"| Provider["OpenAI-compatible provider"]
+  Task -->|"Postgres :5432 (enterprise)"| DB["Operator-managed Postgres"]
+  Task -->|"HTTPS :443 (OTLP, enterprise)"| OTLP["Operator OTLP collector"]
+  Task -.->|"audit events (application-owned writer)"| Audit
+```
+
+The generated container module creates the VPC, two public and two private subnets, internet
+gateway, NAT gateway/EIP, route tables, security groups, ALB and listener rules, target
+group, ECS cluster, task definition, service, IAM execution/task roles, and the service
+CloudWatch log group. The deployment profile changes the network posture: `standard` has a
+public ALB and `0.0.0.0/0` task egress; `enterprise` sets `internal = true`, admits only
+`internal_allow_from` (`10.0.0.0/8` by default) on port 80, and replaces all-port egress
+with HTTPS/443, DNS/53 and operator-declared private CIDRs. The ALB path rules and the
+container port are both derived from the spec's pipelines and agents, so `/respond` and
+`/agents/*` exist only when the application serves them.
+
+Resources the generated stack deliberately expects from the operator:
+
+- **Secrets Manager**: the module takes a `secret_arns` map (`secret name -> ARN`) and wires
+  the ARNs into the task definition, resolving them at container launch. It grants the
+  execution role read access but does not create secret values; `DATABASE_URL` and
+  `AID_CHECKPOINT_KEY` are added automatically when postgres state is declared, and
+  `OPENAI_API_KEY` comes from the deployment's declared secrets.
+- **Postgres**: the enterprise app's durable state (run rows, checkpoints, nonces and tool
+  side effects) lives in a Postgres reachable through `DATABASE_URL`. The generated stack
+  does not provision an RDS instance or serverless database; the platform supplies the
+  database and, for declared-only egress, its CIDR in `egress_private_cidrs`. The runtime's
+  `pgvector` extra installs `psycopg[binary]`.
+- **OIDC provider**: the enterprise app verifies bearer tokens against the issuer and JWKS
+  URL declared in the spec. It fetches JWKS at runtime over HTTPS; the stack does not create
+  an identity provider.
+- **Observability backends**: `OTEL_EXPORTER_OTLP_ENDPOINT` names the collector; the stack
+  does not deploy one. The enterprise audit sink is a managed CloudWatch log group with
+  retention; emitting audit events is the application's responsibility, and the template
+  does not attach an audit writer.
+- **Images and platform inputs**: the deployment references an image URI passed through
+  `image_uris` (from the project's registry or image pipeline); the environment root receives
+  `vpc_cidr`, `health_check_path`, `log_retention_days`, optional network flags and sizing
+  overrides, and optional `secret_arns`. The generated `deploy.auto.tfvars.json` carries the
+  values derivable from the spec, and the operator supplies the environment-specific values
+  in another tfvars file.
+
+The application and infrastructure plans are tied together by the same spec: pipelines and
+agents determine the health/route contract and container port; models, state and
+observability determine environment and secret names; the deployment's profile, cloud,
+region, network, audit and approval declarations determine the generated cloud controls.
+
+## E2E mock-cloud architecture
 
 Each scenario runs on its own Docker bridge network, `aid-e2e-<scenario>`, with fixed host
 ports so the `standard` and `enterprise` matrix jobs can run side by side on a runner.
@@ -205,13 +428,16 @@ on `ubuntu-latest`. It mirrors a real project's CI as separate visible steps:
 2. prepare throwaway TLS certificates, OIDC keys, mock provider context and test secrets
 3. `aid init --template`, patch the deployment's test CA env, `aid gen`, copy the
    scenario's user-owned overlay, `aid gen --check`, and `aid infra gen`
-4. build the generated application's Docker image from `app/generated/Dockerfile`
-5. start the mock cloud (Floci, Postgres when needed, and the mock provider sidecar)
-6. create the test secrets in Floci's Secrets Manager and write operator inputs into the
+4. build the local `aid-runtime-python` wheel from `runtimes/python` and point the
+   scaffold-owned `pyproject.toml` at it, so the Docker build tests the checkout runtime
+   even when the stamped version is not yet published to PyPI
+5. build the generated application's Docker image from `app/generated/Dockerfile`
+6. start the mock cloud (Floci, Postgres when needed, and the mock provider sidecar)
+7. create the test secrets in Floci's Secrets Manager and write operator inputs into the
    scaffolded env root
-7. `tofu init`, `aid infra plan`, `aid infra apply`
-8. wait for the ECS deployment and run the end-to-end tests
-9. collect emulator logs on failure and always tear the mock cloud down
+8. `tofu init`, `aid infra plan`, `aid infra apply`
+9. wait for the ECS deployment and run the end-to-end tests
+10. collect emulator logs on failure and always tear the mock cloud down
 
 The setup, mock-cloud start and teardown steps are reusable composite actions under
 `.github/actions/`. The matrix is advisory for a merge, like the existing `e2e` job.
@@ -251,8 +477,12 @@ metadata rather than enforcement:
 - The enterprise audit log group is provisioned with its retention and verified live, but
   the generated template does not attach an application audit writer, so no audit events
   are asserted.
-- The scenarios tolerate the published `aid-runtime-python` version resolved by the
-  generated project's dependency spec; a PyPI outage fails the image build.
+- The Docker build installs a runtime wheel built from this checkout's `runtimes/python`
+  by rewriting the scaffold-owned `pyproject.toml` dependency to that wheel; the generated
+  tier itself remains unchanged and was verified by `aid gen --check`. This keeps the E2E
+  runnable on a stamped pull request before the matching `aid-runtime-python` release is
+  published, and tests the checkout runtime together with the generated code. A real project
+  resolves the same version range from PyPI.
 
 ## Layout
 

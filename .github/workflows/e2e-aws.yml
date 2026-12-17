@@ -147,6 +147,32 @@ jobs:
           ( cd "${PROJECT_DIR}" && node "${GITHUB_WORKSPACE}/packages/cli/dist/cli.js" gen --check --json )
           ( cd "${PROJECT_DIR}" && node "${GITHUB_WORKSPACE}/packages/cli/dist/cli.js" infra gen --cloud aws --iac tofu --json )
 
+      # The generated project's scaffold-owned pyproject.toml asks for this checkout's
+      # runtime version, which may not be published yet for a stamped pull request. Build
+      # that runtime wheel from the checkout and point the scaffold dependency at it; the
+      # generated tier was already proven by `aid gen --check`.
+      - name: Build the local Python runtime wheel for the generated app
+        shell: bash
+        run: |
+          set -euo pipefail
+          WHEELS="${AID_E2E_WORKDIR}/wheels"
+          mkdir -p "${WHEELS}"
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}/runtimes/python:/src:ro" \
+            -v "${WHEELS}:/wheels" \
+            python:3.11-slim sh -c 'cp -R /src /tmp/runtime && pip wheel --no-deps --wheel-dir /wheels /tmp/runtime'
+          WHEEL="$(find "${WHEELS}" -maxdepth 1 -name 'aid_runtime_python-*.whl' -print -quit)"
+          if [ -z "${WHEEL}" ]; then
+            echo "runtime wheel was not built" >&2
+            exit 1
+          fi
+          WHEEL_NAME="$(basename "${WHEEL}")"
+          cp "${WHEEL}" "${PROJECT_DIR}/app/${WHEEL_NAME}"
+          sed -i -E \
+            "s|\"aid-runtime-python(\[[^]]*\])?[^\"]*\"|\"aid-runtime-python\1 @ file:///srv/app/${WHEEL_NAME}\"|" \
+            "${PROJECT_DIR}/pyproject.toml"
+          grep -q 'file:///srv/app/' "${PROJECT_DIR}/pyproject.toml"
+
       - name: Build the generated application Docker image
         shell: bash
         run: |
