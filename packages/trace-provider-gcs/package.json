@@ -1,6 +1,6 @@
 {
   "name": "@aid-framework/trace-provider-gcs",
-  "version": "0.1.224",
+  "version": "0.1.225",
   "description": "Optional Google Cloud Storage provider for `aid trace pull`: reads trace archive manifests and segments with Application Default Credentials.",
   "license": "Apache-2.0",
   "repository": {

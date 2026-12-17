@@ -1,7 +1,9 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: assertions read emitted Actions expressions literally.
 /**
  * RFC 0014 Phase 2: archive and content-policy wiring in `app/generated/observability.py`.
  */
 
+import { TRACE_COLLECTION_WORKFLOW_PATH } from '@aid-framework/generator-sdk';
 import type { IR } from '@aid-framework/ir';
 import { describe, expect, it } from 'vitest';
 
@@ -247,5 +249,70 @@ deployments:
     expect(checkPlan(ir).map((entry) => entry.code)).not.toContain(
       'observability-archive-unsupported',
     );
+  });
+});
+
+describe('the scheduled trace collection recipe', () => {
+  it('scaffolds a bounded pull, sampled export and artifact upload for a redacted archive', () => {
+    const { plan } = buildForSpecText(exampleSpecText());
+    const files = new Map(plan.files.map((file) => [file.path, file.content]));
+    const workflow = files.get(TRACE_COLLECTION_WORKFLOW_PATH) ?? '';
+    expect(workflow).toContain('name: Trace collection');
+    expect(workflow).toContain('environment: trace-collection');
+    expect(workflow).toContain('AID_TRACE_SOURCE: ${{ vars.AID_TRACE_ARCHIVE_URI }}');
+    expect(workflow).toContain(
+      'aid trace pull --from "$AID_TRACE_SOURCE" --to .aid-traces/pulled --since "$SINCE" --limit "$SEGMENTS" --verify',
+    );
+    expect(workflow).toContain(
+      '--sample "$SAMPLE" --seed "$SEED" --limit "$LIMIT" --out ".aid-traces/review/$DATASET.json"',
+    );
+    expect(workflow).toContain('uses: actions/upload-artifact@');
+    expect(workflow).toContain('if-no-files-found: error');
+    expect(workflow).not.toContain('contents: write');
+    expect(workflow).not.toContain('secrets.');
+    expect(workflow).not.toContain('id-token: write');
+  });
+
+  it('selects the archive kind provider and OIDC login for cloud archives', () => {
+    const cases = [
+      ['s3', '@aid-framework/trace-provider-s3@', 'aws-actions/configure-aws-credentials@'],
+      ['gcs', '@aid-framework/trace-provider-gcs@', 'google-github-actions/auth@'],
+      ['azure-blob', '@aid-framework/trace-provider-azure@', 'azure/login@'],
+    ] as const;
+    for (const [kind, provider, action] of cases) {
+      const { plan } = buildForSpecText(
+        archiveSpec(
+          [
+            '  trace: true',
+            '  content: redacted',
+            '  redact: [email]',
+            '  archive:',
+            `    kind: ${kind}`,
+            '    uriEnv: AID_TRACE_ARCHIVE_URI',
+          ].join('\n'),
+        ),
+      );
+      const workflow =
+        plan.files.find((file) => file.path === TRACE_COLLECTION_WORKFLOW_PATH)?.content ?? '';
+      expect(workflow).toContain(provider);
+      expect(workflow).toContain(action);
+      expect(workflow).toContain('  id-token: write');
+    }
+  });
+
+  it('does not scaffold a recipe when the archive cannot export captured payloads', () => {
+    for (const block of [
+      ['  trace: true', '  archive:', '    kind: filesystem', '    uriEnv: AID_TRACE_ARCHIVE_URI'],
+      [
+        '  trace: true',
+        '  content: none',
+        '  archive:',
+        '    kind: filesystem',
+        '    uriEnv: AID_TRACE_ARCHIVE_URI',
+      ],
+    ]) {
+      const { plan } = buildForSpecText(archiveSpec(block.join('\n')));
+      expect(plan.files.some((file) => file.path === TRACE_COLLECTION_WORKFLOW_PATH)).toBe(false);
+    }
   });
 });

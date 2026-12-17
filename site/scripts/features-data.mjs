@@ -842,6 +842,20 @@ export const SHIPPED_FEATURES = [
     since: '0.1.223',
   },
   {
+    id: 'trace-collection',
+    maturity: 'emitted',
+    evidence: {
+      path: 'packages/generator-sdk/src/scaffold.ts',
+      marker: 'TRACE_COLLECTION_WORKFLOW_PATH',
+    },
+    title: 'Scheduled trace collection to a review artifact',
+    detail:
+      'When a spec declares an evaluation archive with `observability.content: redacted`, both generators scaffold `.github/workflows/trace-collection.yml`: a weekly and manual workflow that pulls a bounded archive window with `aid trace pull`, samples it with `aid trace export --sample` into an unreviewed dataset, and uploads that dataset as a short-retention GitHub Actions artifact. The job targets the operator-configured `trace-collection` environment, reads the destination from the declared `uriEnv` variable, and authenticates to S3, GCS or Azure through the official OIDC actions with no stored credentials; filesystem archives run on an operator-selected runner with the share mounted. It requests `contents: read` only (plus `id-token: write` for cloud logins), never commits, pushes, opens a promotion PR, merges or applies, and leaves human curation as the only path to a versioned `gate.ci` dataset.',
+    declaredBy: 'observability.archive',
+    href: './reference/spec.md#observability',
+    since: '0.1.225',
+  },
+  {
     id: 'eval-unreviewed',
     maturity: 'runtime',
     evidence: { path: 'runtimes/python/src/aid_runtime/evals/dataset.py', marker: 'unreviewed' },
@@ -1383,6 +1397,7 @@ export const CAPABILITY_FAMILIES = [
       'trace-archive-storage',
       'trace-archive-managed',
       'trace-pull',
+      'trace-collection',
       'generated-alarms',
       'fleet-report',
     ],

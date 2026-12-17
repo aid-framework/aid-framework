@@ -16,6 +16,7 @@ import {
   SCAFFOLD_NODE_MAJOR,
   scaffoldCi,
   scaffoldEvals,
+  scaffoldTraceCollection,
   scaffoldTypeScriptProject,
   sortByPath,
 } from '@aid-framework/generator-sdk';
@@ -152,6 +153,27 @@ function evalsScaffold(ir: IR): readonly GeneratedFile[] {
   ];
 }
 
+/**
+ * The scheduled trace collection recipe, for a document whose archive captures redacted
+ * payloads. A metadata-only archive cannot be exported into cases, so it gets no workflow.
+ */
+function traceCollectionScaffold(ir: IR): readonly GeneratedFile[] {
+  const archive = ir.observability.archive;
+  if (archive === undefined || ir.observability.content !== 'redacted') return [];
+  const profile = ciProfile();
+  return [
+    scaffoldTraceCollection(
+      {
+        target: profile.target,
+        specPath: profile.specPath,
+        archiveKind: archive.kind,
+        uriEnv: archive.uriEnv,
+      },
+      cliRangeFor(GENERATOR_VERSION),
+    ),
+  ];
+}
+
 /** Every file the IR implies, in a fixed order, unsorted. */
 function collect(ir: IR): EmittedFile[] {
   const files: EmittedFile[] = [];
@@ -209,6 +231,7 @@ function collect(ir: IR): EmittedFile[] {
     }),
   );
   files.push(scaffoldCi(ciProfile(), cliRangeFor(GENERATOR_VERSION)));
+  files.push(...traceCollectionScaffold(ir));
   files.push(...evalsScaffold(ir));
 
   return files;

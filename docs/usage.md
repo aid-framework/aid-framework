@@ -346,6 +346,9 @@ What comes out:
   window, `--sample`/`--seed` deterministically keep complete runs by trace-id hash, and `--limit`
   caps the newest cases; the JSON summary reports the window, sample rate/seed, selected/skipped
   and truncated counts.
+- With a redacted archive declared, `aid gen` scaffolds `.github/workflows/trace-collection.yml`:
+  a weekly or manual job that pulls a bounded window and uploads a sampled `unreviewed` review
+  artifact under the operator's `trace-collection` environment, without committing or promoting.
 
 What is refused:
 
@@ -1013,6 +1016,14 @@ or log; a missing package answers `cli/trace-pull-adapter-missing`. The [trace a
 walkthrough](./walkthroughs/trace-archive.md) covers the layout, flags, exit codes, provider
 packages, managed buckets and production mount guidance.
 
+When an archive records redacted content, `aid gen` also scaffolds
+`.github/workflows/trace-collection.yml`: a weekly and manual workflow that pulls a bounded window
+with `aid trace pull`, exports a deterministic `--sample` with `aid trace export`, and uploads the
+unreviewed dataset as a review artifact. The job runs in the `trace-collection` environment with
+operator-supplied destination and OIDC variables, stores no credential, and never commits, pushes,
+promotes or merges; human curation remains the only path to a versioned `gate.ci` dataset. See the
+[walkthrough's scheduled collection recipe](./walkthroughs/trace-archive.md#scheduled-collection-recipe).
+
 `redact` is the one value in that block the generated app keeps rather than declares. A pipeline
 renders its prompt from named bindings, so the app knows which value went where and replaces the
 value of each named field in the text it records with `[redacted:<name>]`. The provider still
@@ -1119,6 +1130,9 @@ What comes out:
 - `modules/alerts/` in the OpenTofu tree, or `alerts.cjs` in the CDK app: one alarm per declared
   entry, wired to `alert_channel_ids`, which defaults to empty so a generated alarm notifies
   nobody until an operator names a channel.
+- `.github/workflows/trace-collection.yml`, scaffolded when a redacted archive is declared: a
+  scheduled pull and sampled export to an unreviewed review artifact, with operator OIDC and
+  environment configuration and no promotion path.
 
 What is refused:
 
@@ -1158,6 +1172,7 @@ Covers:
 - **Object storage adapters for trace archives**
 - **Managed trace archive buckets with write-only workload grants**
 - **Pull production archive segments locally**
+- **Scheduled trace collection to a review artifact**
 - **A withheld field is removed from the text a trace keeps**
 - **Alarms as generated infrastructure**
 - **The series the alarms watch, recorded and exported**

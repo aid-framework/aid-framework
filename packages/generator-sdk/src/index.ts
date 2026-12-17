@@ -134,6 +134,8 @@ export type {
   InfraPlanProfile,
   ReleaseImage,
   ReleaseProfile,
+  TraceArchiveKind,
+  TraceCollectionProfile,
 } from './scaffold.js';
 export {
   ACTION_PINS,
@@ -147,7 +149,9 @@ export {
   scaffoldEvals,
   scaffoldInfraPlan,
   scaffoldRelease,
+  scaffoldTraceCollection,
   TOFU_VERSION,
+  TRACE_COLLECTION_WORKFLOW_PATH,
 } from './scaffold.js';
 export type { Version } from './semver.js';
 export {

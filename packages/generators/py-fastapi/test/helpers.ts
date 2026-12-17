@@ -21,6 +21,7 @@ import {
   INFRA_PLAN_WORKFLOW_PATH,
   parseAidManifestJson,
   sortByPath,
+  TRACE_COLLECTION_WORKFLOW_PATH,
 } from '@aid-framework/generator-sdk';
 import type { IR } from '@aid-framework/ir';
 import { buildIR, runGates } from '@aid-framework/ir';
@@ -244,6 +245,7 @@ const PINNED_SCAFFOLD_PATHS = [
   CI_WORKFLOW_PATH,
   EVALS_WORKFLOW_PATH,
   INFRA_PLAN_WORKFLOW_PATH,
+  TRACE_COLLECTION_WORKFLOW_PATH,
   'pyproject.toml',
   'requirements.txt',
   'app/__init__.py',

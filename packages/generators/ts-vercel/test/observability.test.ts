@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: assertions read emitted Actions expressions literally.
 /**
  * Observability parity for the TypeScript target.
  *
@@ -9,6 +10,7 @@
  * generated completion requests and agent document.
  */
 
+import { TRACE_COLLECTION_WORKFLOW_PATH } from '@aid-framework/generator-sdk';
 import type { IR } from '@aid-framework/ir';
 import { describe, expect, it } from 'vitest';
 import { filesFor, planTsVercel } from '../src/plan.js';
@@ -276,6 +278,49 @@ describe('content policy and archive wiring (spec 0.41)', () => {
     const problems = checkObservability(ir);
     expect(problems.map((entry) => entry.code)).toContain('observability-archive-unsupported');
     expect(problems[0]?.message).toContain('Node runtime');
+  });
+
+  it('scaffolds the scheduled trace collection recipe for a redacted archive', () => {
+    const ir = irForSpecText(
+      exportedSpecText({
+        version: '0.41',
+        lines: [
+          '  content: redacted',
+          '  redact: [subject]',
+          '  archive:',
+          '    kind: s3',
+          '    uriEnv: AID_TRACE_ARCHIVE_URI',
+          '    sampleRate: 0.25',
+        ],
+      }),
+    );
+    const workflow = filesFor(ir).find((file) => file.path === TRACE_COLLECTION_WORKFLOW_PATH);
+    expect(workflow?.owner).toBe('scaffold');
+    const content = workflow?.content ?? '';
+    expect(content).toContain('AID_TRACE_SOURCE: ${{ vars.AID_TRACE_ARCHIVE_URI }}');
+    expect(content).toContain('@aid-framework/trace-provider-s3@');
+    expect(content).toContain('aws-actions/configure-aws-credentials@');
+    expect(content).toContain('id-token: write');
+    expect(content).toContain('--sample "$SAMPLE"');
+    expect(content).not.toContain('contents: write');
+    expect(content).not.toContain('secrets.');
+  });
+
+  it('does not scaffold trace collection when the archive captures metadata only or is absent', () => {
+    const metadataOnly = irForSpecText(
+      exportedSpecText({
+        version: '0.41',
+        lines: ['  archive:', '    kind: filesystem', '    uriEnv: AID_TRACE_ARCHIVE_URI'],
+      }),
+    );
+    expect(
+      filesFor(metadataOnly).some((file) => file.path === TRACE_COLLECTION_WORKFLOW_PATH),
+    ).toBe(false);
+    expect(
+      filesFor(irForSpecText(exampleSpecText())).some(
+        (file) => file.path === TRACE_COLLECTION_WORKFLOW_PATH,
+      ),
+    ).toBe(false);
   });
 
   it('keeps the archive helper present but undeclared when no archive is configured', () => {

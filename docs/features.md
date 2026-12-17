@@ -583,6 +583,15 @@ With `observability.archive.managed: true`, `aid infra gen --iac tofu` emits a p
 - **Reference:** [cli](./reference/cli.md#trace)
 - **Since:** `0.1.223`
 
+### Scheduled trace collection to a review artifact
+
+When a spec declares an evaluation archive with `observability.content: redacted`, both generators scaffold `.github/workflows/trace-collection.yml`: a weekly and manual workflow that pulls a bounded archive window with `aid trace pull`, samples it with `aid trace export --sample` into an unreviewed dataset, and uploads that dataset as a short-retention GitHub Actions artifact. The job targets the operator-configured `trace-collection` environment, reads the destination from the declared `uriEnv` variable, and authenticates to S3, GCS or Azure through the official OIDC actions with no stored credentials; filesystem archives run on an operator-selected runner with the share mounted. It requests `contents: read` only (plus `id-token: write` for cloud logins), never commits, pushes, opens a promotion PR, merges or applies, and leaves human curation as the only path to a versioned `gate.ci` dataset.
+
+- **Turned on by:** `observability.archive`
+- **What exists:** a generator writes it into the tree (`packages/generator-sdk/src/scaffold.ts`)
+- **Reference:** [spec](./reference/spec.md#observability)
+- **Since:** `0.1.225`
+
 ### Unreviewed cases refuse a CI gate
 
 `expected` in an exported case is what a run happened to output, so every case is tagged `unreviewed` and the tag is operative rather than advisory: a `gate.ci: true` eval refuses a dataset that still carries it, naming up to five of the cases and the two ways forward -- review each case and drop the tag, or take the eval out of the gate. A hand-curated dataset is unaffected, and so is an exported one until it is wired into a gate, which is exactly the moment an unexamined expectation would otherwise start deciding whether a change ships. The refusal lives in the runtime `Dataset` layer rather than in generated code, so a module edited by hand keeps it.

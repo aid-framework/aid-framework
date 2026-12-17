@@ -23,6 +23,7 @@ import {
   scaffoldInfraPlan,
   scaffoldPythonProject,
   scaffoldRelease,
+  scaffoldTraceCollection,
 } from '@aid-framework/generator-sdk';
 import type { IR } from '@aid-framework/ir';
 
@@ -113,6 +114,7 @@ export function filesFor(ir: IR): GeneratedFile[] {
       runtimeExtras: runtimeExtras(ir),
     }),
     scaffoldCi(ciProfile(), cliRangeFor(GENERATOR_VERSION)),
+    ...traceCollectionScaffold(ir),
     ...evalsScaffold(ir),
     ...releaseScaffold(ir),
     scaffoldInfraPlan({ target: PY_FASTAPI_MANIFEST.target }, cliRangeFor(GENERATOR_VERSION)),
@@ -199,6 +201,28 @@ function evalsScaffold(ir: IR): readonly GeneratedFile[] {
         })),
         secrets: declaredSecrets(ir),
         credentialNote: ambientCredentialNote(ir.models.map((model) => model.provider)),
+      },
+      cliRangeFor(GENERATOR_VERSION),
+    ),
+  ];
+}
+
+/**
+ * The scheduled trace collection recipe, for a document whose archive captures redacted
+ * payloads. Without captured payloads an export has no cases and the recipe would only
+ * produce a failing check; `content: none` projects keep the manual pull/export docs.
+ */
+function traceCollectionScaffold(ir: IR): readonly GeneratedFile[] {
+  const archive = ir.observability.archive;
+  if (archive === undefined || ir.observability.content !== 'redacted') return [];
+  const profile = ciProfile();
+  return [
+    scaffoldTraceCollection(
+      {
+        target: profile.target,
+        specPath: profile.specPath,
+        archiveKind: archive.kind,
+        uriEnv: archive.uriEnv,
       },
       cliRangeFor(GENERATOR_VERSION),
     ),
