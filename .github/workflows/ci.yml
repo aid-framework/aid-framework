@@ -31,9 +31,16 @@ jobs:
     name: node
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      code-quality: write
     steps:
+      # Coverage uploads are keyed to the PR head commit; checking it out directly keeps
+      # the report's line numbers aligned with the uploaded commit.
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
@@ -60,6 +67,14 @@ jobs:
       # Coverage thresholds live in vitest.config.ts.
       - name: Test
         run: pnpm test:coverage
+
+      - name: Upload coverage report
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-code-coverage@v1
+        with:
+          file: ${{ github.workspace }}/coverage/cobertura-coverage.xml
+          language: TypeScript
+          label: code-coverage/typescript
 
   # The TypeScript runtime mirrors runtimes/python. It is its own job rather than extra
   # steps on `node` for two reasons: it is the only package that carries a project
@@ -112,12 +127,19 @@ jobs:
     name: python
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      code-quality: write
     defaults:
       run:
         working-directory: runtimes/python
     steps:
+      # Coverage uploads are keyed to the PR head commit; checking it out directly keeps
+      # the report's line numbers aligned with the uploaded commit.
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       # 3.11 deliberately: it is the floor declared in pyproject.toml and the
       # target of the mypy and ruff configs, so the floor stays proven.
@@ -137,7 +159,22 @@ jobs:
         run: python -m pip install -e ".[dev,deepagents]"
 
       - name: Test
-        run: pytest
+        working-directory: .
+        run: |
+          mkdir -p coverage
+          pytest -c runtimes/python/pyproject.toml \
+            --cov=. \
+            --cov-config=runtimes/python/pyproject.toml \
+            --cov-report=xml:coverage/python-cobertura.xml \
+            runtimes/python/tests
+
+      - name: Upload coverage report
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-code-coverage@v1
+        with:
+          file: ${{ github.workspace }}/coverage/python-cobertura.xml
+          language: Python
+          label: code-coverage/python
 
       - name: Lint
         run: ruff check .
@@ -389,8 +426,10 @@ jobs:
 
       # actionlint exits 0 when it cannot find shellcheck, so the step above
       # asserts shellcheck is present.
+      # actionlint 1.7.12 does not know GitHub's `code-quality` permission scope yet; the
+      # ignore is narrowed to that one unknown-scope message so every other scope is checked.
       - name: Lint workflows
-        run: actionlint -color -shellcheck=shellcheck
+        run: actionlint -color -shellcheck=shellcheck -ignore 'unknown permission scope "code-quality"'
 
   # The provider modules are generated HCL, and `infra-modules.test.ts` asserts every
   # committed fixture is byte-for-byte what the emitter produces -- so a module that stops
