@@ -800,7 +800,7 @@ export const SHIPPED_FEATURES = [
       'Spec 0.41 gives a document a second trace lane for evaluation: `observability.archive` names the destination variable (`uriEnv`), a deterministic `sampleRate`, and an explicit content policy (`content: none` records metadata only; `content: redacted` records bounded payloads anyway). `py-fastapi` emits `start_archive()` and `archive_export_status()`, and `start_observability()` starts it beside the OTLP exporters. The Python runtime buffers complete traces off the request path and commits gzip JSONL segments with a sidecar `aid.trace-archive.v1` manifest carrying the SHA-256, counts, time range, redaction set, sample rate and truncation flag; the data file is renamed before the manifest exists, so a crash before commit leaves no visible segment. Sampling is a SHA-256 of the trace id, so a trace is complete or absent and `aid cost` over an archive is a sample estimate rather than a full ledger. Payloads are bounded by `contentMaxChars` and truncation is marked with `aid.content.truncated`. The filesystem destination and local spool are implemented; object-storage adapters, managed buckets and the TypeScript archive writer are Phase 3.',
     declaredBy: 'observability.archive',
     href: './reference/spec.md#observability',
-    since: '0.1.222',
+    since: '0.1.223',
   },
   {
     id: 'trace-pull',
@@ -811,7 +811,7 @@ export const SHIPPED_FEATURES = [
       '`aid trace pull --from <path|file://> --to <dir>` lists archive manifests under a local or mounted prefix, selects segments overlapping an optional inclusive `--since`/`--until` window (newest first, bounded by `--limit`), verifies each compressed segment against its manifest SHA-256 and span-record schema, and writes a flat directory of `.jsonl.gz` files plus manifests with `aid trace`, `aid cost`, `aid report` and `aid trace export` working unchanged. Resume skips verified files; a mismatching destination file is refused without `--force`; `--decompress` also writes plain `.jsonl` companions without double-reading them. Pulling is read-only against the source and never reads an orphan data object. Corrupt segments fail with `cli/trace-pull-checksum` and partial results are counted; provider URIs such as S3/GCS/Azure answer `cli/trace-pull-adapter-missing` until the optional adapters ship, and credentials never travel on the command line.',
     declaredBy: 'aid trace pull',
     href: './reference/cli.md#trace',
-    since: '0.1.222',
+    since: '0.1.223',
   },
   {
     id: 'eval-unreviewed',

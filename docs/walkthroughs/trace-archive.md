@@ -91,7 +91,7 @@ when it starts.
   "redaction": ["email"],
   "truncated": false,
   "sample_rate": 0.25,
-  "aid_version": "0.1.222"
+  "aid_version": "0.1.223"
 }
 ```
 

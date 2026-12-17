@@ -119,7 +119,7 @@ function archiveSegment(
     redaction: ['email'],
     truncated: false,
     sample_rate: 1,
-    aid_version: '0.1.222',
+    aid_version: '0.1.223',
     ...options.manifestOverrides,
   };
   const prefix = `archive/support-copilot/2026/10/${day}`;

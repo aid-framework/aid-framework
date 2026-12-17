@@ -554,7 +554,7 @@ Spec 0.41 gives a document a second trace lane for evaluation: `observability.ar
 - **Turned on by:** `observability.archive`
 - **What exists:** a generator writes it into the tree (`packages/generators/py-fastapi/src/emit/observability.ts`)
 - **Reference:** [spec](./reference/spec.md#observability)
-- **Since:** `0.1.222`
+- **Since:** `0.1.223`
 
 ### Pull production archive segments locally
 
@@ -563,7 +563,7 @@ Spec 0.41 gives a document a second trace lane for evaluation: `observability.ar
 - **Turned on by:** `aid trace pull`
 - **What exists:** a command does it when you run it; no generated file changes (`packages/cli/src/commands/trace-pull.ts`)
 - **Reference:** [cli](./reference/cli.md#trace)
-- **Since:** `0.1.222`
+- **Since:** `0.1.223`
 
 ### Unreviewed cases refuse a CI gate
 
