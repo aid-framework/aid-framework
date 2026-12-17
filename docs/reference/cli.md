@@ -365,7 +365,7 @@ aid infra <gen|plan|apply|drift> [spec] [--dry-run|--check] [--env <name>] [--ia
 | --- | --- |
 | `--dry-run` | gen: report what would change, and write nothing |
 | `--check` | gen: exit non-zero when the generated tree is out of date |
-| `--env <name>` | environment root (infra/envs/&lt;name&gt;, infra/envs/gcp-&lt;name&gt;, or infra/cdk/&lt;name&gt;); plan, apply and drift use dev |
+| `--env <name>` | environment root (infra/envs/&lt;name&gt;, infra/envs/gcp-&lt;name&gt;, or infra/cdk/&lt;name&gt;); gen scaffolds the OpenTofu root, and plan, apply and drift use dev |
 | `--iac <tofu\|cdk\|helm>` | which backend to emit (gen) or drive (plan, apply, drift); defaults to tofu. helm renders a chart for target: kubernetes and is not driven by this command |
 | `--cloud <aws\|gcp\|azure>` | which cloud the module set targets, and so which env root an action runs in; defaults to aws. azure is served by iac helm only |
 | `--confirm-prod` | required to apply to prod |

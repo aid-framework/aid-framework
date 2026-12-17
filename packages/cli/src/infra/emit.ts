@@ -4,8 +4,10 @@
  * This emits the *derived* layer only: the plan itself, the two spellings an env root
  * consumes (Terraform tfvars, CDK context), a README that says who owns what, and the
  * constant provider modules behind `modules/index.ts` -- which include the one CDK
- * construct, validated once by `cdk synth`. Env roots and CDK stacks are not emitted:
- * they carry the account, region and sizing decisions the plan deliberately omits.
+ * construct, validated once by `cdk synth`. For the OpenTofu backend it also scaffolds
+ * the env root (`infra/envs/<env>/variables.tf` and `main.tf`) once, as scaffold content:
+ * the operator owns those files afterwards, and they carry no account, region or sizing
+ * value. A CDK app remains the operator's.
  *
  * The load-bearing rule is enforced by construction: nothing in this file accepts an
  * account id, a region, a CIDR, a domain, or a sizing number, so none can appear in the
@@ -32,6 +34,7 @@ import { emitHelmChart } from './helm.js';
 import { emitProviderModules, envRoot, modulesOf } from './modules/index.js';
 import { INFRA_CDK_CONTEXT_PATH, INFRA_GENERATED_DIR, INFRA_PLAN_PATH } from './paths.js';
 import { awsSchedulerCronExpression } from './schedule.js';
+import { envRoot as envRootPath } from './tofu.js';
 
 export {
   INFRA_CDK_CONTEXT_PATH,
@@ -45,6 +48,11 @@ export interface InfraFile {
   /** Repository-relative, POSIX-separated. */
   readonly path: string;
   readonly contents: string;
+  /**
+   * `scaffold` files are created once and then belong to the operator; absent means a
+   * managed generated file. Only the OpenTofu env root uses `scaffold` today.
+   */
+  readonly owner?: 'generated' | 'scaffold';
 }
 
 /**
@@ -560,19 +568,33 @@ export interface DeployContext {
  */
 export function emitInfra(
   plan: DeployPlan,
-  options: { cloud?: Cloud; iac?: IacBackend } = {},
+  options: { cloud?: Cloud; iac?: IacBackend; env?: string } = {},
 ): InfraFile[] {
   const cloud = options.cloud ?? DEFAULT_CLOUD;
+  const env = options.env ?? 'dev';
   if (options.iac === 'helm') {
     return [{ path: INFRA_PLAN_PATH, contents: json(plan) }, ...emitHelmChart(plan)];
   }
-  return [
+  const files: InfraFile[] = [
     { path: INFRA_PLAN_PATH, contents: json(plan) },
     { path: `${INFRA_GENERATED_DIR}/deploy.auto.tfvars.json`, contents: json(tfvars(plan)) },
     { path: INFRA_CDK_CONTEXT_PATH, contents: json(cdkContext(plan)) },
-    { path: `${INFRA_GENERATED_DIR}/README.md`, contents: readme(plan, cloud) },
+    { path: `${INFRA_GENERATED_DIR}/README.md`, contents: readme(plan, cloud, env) },
     ...emitProviderModules(plan, cloud),
   ];
+  // The OpenTofu env root is the operator's wiring, but there is no reason to make them
+  // transcribe it from the README on a new project. Emit it as scaffold content: created
+  // once, never overwritten, and never recorded in the manifest. CDK and Helm carry no
+  // env root, and a CDK app is still the operator's own code.
+  if (options.iac !== 'cdk') {
+    const root = envRoot(modulesOf(plan, cloud), cloud);
+    const dir = envRootPath(env, cloud);
+    files.push(
+      { path: `${dir}/variables.tf`, contents: root.variables, owner: 'scaffold' },
+      { path: `${dir}/main.tf`, contents: root.main, owner: 'scaffold' },
+    );
+  }
+  return files;
 }
 
 export function tfvars(plan: DeployPlan): DeployTfvars {
@@ -959,7 +981,7 @@ export function cdkContext(plan: DeployPlan): DeployContext {
   };
 }
 
-function readme(plan: DeployPlan, cloud: Cloud): string {
+function readme(plan: DeployPlan, cloud: Cloud, env: string = 'dev'): string {
   const routes = plan.services.reduce((total, service) => total + service.endpoints.length, 0);
   const modules = modulesOf(plan, cloud);
   const active =
@@ -969,7 +991,7 @@ function readme(plan: DeployPlan, cloud: Cloud): string {
     modules.edge ||
     modules.agentRuntime;
   const root = envRoot(modules, cloud);
-  const envDir = cloud === 'gcp' ? 'infra/envs/gcp-dev' : 'infra/envs/dev';
+  const envDir = envRootPath(env, cloud);
   return [
     '# Generated infrastructure',
     '',
@@ -1098,7 +1120,9 @@ function readme(plan: DeployPlan, cloud: Cloud): string {
     '',
     ...(active
       ? [
-          `The env root is yours, not generated. \`${envDir}/variables.tf\` declares the`,
+          `The env root is scaffolded once at \`${envDir}/\` and is yours from then on: it is`,
+          'created if missing, never overwritten, and never recorded in the manifest. Delete',
+          `it to have \`aid infra gen\` write it again. \`${envDir}/variables.tf\` declares the`,
           'business inputs alongside the plan-shaped ones the tfvars already supplies:',
           '',
           '```hcl',

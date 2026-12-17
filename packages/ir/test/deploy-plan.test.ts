@@ -161,7 +161,7 @@ describe('buildDeployPlan', () => {
     expect(JSON.stringify(plan)).not.toContain('"runtime"');
   });
 
-  it('derives routes from HTTP pipelines only', () => {
+  it('derives routes from HTTP pipelines plus the generated agent router', () => {
     const { plan } = planOf({
       pipelines: {
         answer: {
@@ -172,8 +172,19 @@ describe('buildDeployPlan', () => {
       },
     });
     expect(plan.services[0]?.endpoints).toEqual([
+      { pipeline: 'agents', method: 'post', path: '/agents/*' },
       { pipeline: 'answer', method: 'post', path: '/answer' },
     ]);
+  });
+
+  it('adds no agent route when the document declares no agent or targets only ts-vercel', () => {
+    const noAgents = planOf({ agents: {} }).plan;
+    expect(noAgents.services[0]?.endpoints).toEqual([]);
+
+    const tsOnly = planOf({
+      project: { name: 'planner', namespace: 'acme', targets: ['ts-vercel'] },
+    }).plan;
+    expect(tsOnly.services[0]?.endpoints).toEqual([]);
   });
 
   it('splits literal env from secret references across all three sources', () => {

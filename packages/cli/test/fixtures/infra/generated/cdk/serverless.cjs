@@ -296,9 +296,11 @@ function addServerless(scope, context, inputs) {
 
   for (const entry of withRoutes) {
     for (const route of entry.service.routes) {
-      new apigwv2.CfnRoute(scope, entry.id + 'Route ' + route.method + ' ' + route.path, {
+      // API Gateway spells a wildcard as {proxy+} where the plan and the ALB spell it *.
+      const routePath = route.path === '/agents/*' ? '/agents/{proxy+}' : route.path;
+      new apigwv2.CfnRoute(scope, entry.id + 'Route ' + route.method + ' ' + routePath, {
         apiId: api.ref,
-        routeKey: route.method + ' ' + route.path,
+        routeKey: route.method + ' ' + routePath,
         target: 'integrations/' + integrations[entry.id].ref,
       });
     }

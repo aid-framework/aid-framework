@@ -140,12 +140,27 @@ function runtimeExtras(ir: IR): string[] {
   const extras = new Set<string>();
   if (ir.observability.export === 'otlp') extras.add('otlp');
   if (generatedVerifierIdentity(ir) !== undefined) extras.add('identity');
+  if (usesPostgresState(ir)) extras.add('pgvector');
   const archive = ir.observability.archive;
   if (archive !== undefined) {
     const extra = ARCHIVE_EXTRAS[archive.kind];
     if (extra !== undefined) extras.add(extra);
   }
   return [...extras].sort();
+}
+
+/**
+ * Whether any declared durable run store is Postgres.
+ *
+ * `pgvector` is the runtime extra that installs `psycopg[binary]`; the durable run and
+ * nonce stores import it lazily and cannot claim a checkpoint without it. Declaring the
+ * extra at generation time is what keeps an enterprise image from failing its first
+ * pause with a missing-driver error the spec could have predicted.
+ */
+function usesPostgresState(ir: IR): boolean {
+  return (
+    ir.state?.kind === 'postgres' || ir.agents.some((agent) => agent.state?.kind === 'postgres')
+  );
 }
 
 /** The scaffold profile for this target; the spec path follows the manifest's root. */

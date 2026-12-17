@@ -485,7 +485,7 @@ export const COMMANDS: readonly Command[] = [
       valueFlag(
         'env',
         'name',
-        'environment root (infra/envs/<name>, infra/envs/gcp-<name>, or infra/cdk/<name>); plan, apply and drift use dev',
+        'environment root (infra/envs/<name>, infra/envs/gcp-<name>, or infra/cdk/<name>); gen scaffolds the OpenTofu root, and plan, apply and drift use dev',
       ),
       valueFlag(
         'iac',

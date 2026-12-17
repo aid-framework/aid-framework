@@ -7,8 +7,10 @@
  * bytes -- so the committed fixture can be asserted equal to it and CI's `tofu validate`
  * then proves the exact text the README prints.
  *
- * The env root is never written by `aid infra gen`: it holds account ids, regions and
- * CIDRs, which are the operator's decisions, not the spec's.
+ * `aid infra gen` scaffolds these files once as the `infra/envs/<env>/` starting point and
+ * then leaves them to the operator: the env root holds account ids, regions and CIDRs,
+ * which are the operator's decisions, not the spec's. The scaffold tier writes them only
+ * when missing and never overwrites an edit.
  */
 
 import { type Cloud, DEFAULT_CLOUD } from '../cloud.js';

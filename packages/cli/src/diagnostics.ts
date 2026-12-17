@@ -83,7 +83,8 @@ export const CLI_DIAGNOSTIC_CODES = {
   // calls the generated starter (or the lifecycle helper that calls it).
   archiveUninstalled: 'cli/archive-uninstalled',
   observabilityShutdownMissing: 'cli/observability-shutdown-missing',
-  // A declared feature needs an extra in the runtime install (`[otlp]`, `[identity]`);
+  // A declared feature needs an extra in the runtime install (`[otlp]`, `[identity]`,
+  // `[pgvector]`);
   // a scaffold is write-once, so an older project can declare the feature while its
   // pyproject and requirements still install the base package alone.
   runtimeExtraMissing: 'cli/runtime-extra-missing',

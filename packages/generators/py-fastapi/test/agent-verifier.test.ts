@@ -99,7 +99,10 @@ describe('a generated token verifier', () => {
     const module = agentsFor(verifyingSpecText());
 
     expect(module).toContain('authorization: Annotated[str | None, Header()] = None,');
-    expect(module).toContain('return JWKS_VERIFIER.principal_from_authorization(authorization)');
+    expect(module).toContain('async def current_principal(');
+    expect(module).toContain(
+      'return await JWKS_VERIFIER.principal_from_authorization(authorization)',
+    );
     expect(module).toContain('except TokenRefusedError as refusal:');
     expect(module).toContain('status_code=401,');
     expect(module).toContain('headers={"WWW-Authenticate": "Bearer"},');

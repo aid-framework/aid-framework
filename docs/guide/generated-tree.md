@@ -299,10 +299,10 @@ infra/
     cdk/serverless.cjs                  generated, when a deployment targets serverless on AWS
     cdk/container.cjs                   generated, when a deployment targets container on AWS
     cdk/knowledge-base.cjs              generated, when an `aws-bedrock` base is declared
-  envs/dev/                             yours
+  envs/dev/                             scaffolded once, then yours
     main.tf
     variables.tf
-  envs/gcp-dev/                         yours, a sibling root for `--cloud gcp`
+  envs/gcp-dev/                         scaffolded once on `--cloud gcp`, then yours
     main.tf
     variables.tf
 ```
@@ -356,15 +356,19 @@ context. `aid infra plan` reads the saved OpenTofu plan and warns, naming the re
 it would delete a base: a teardown is still allowed, but it cannot be silent, and a
 replacement is not a delete. CDK has no saved plan to read, so the warning is OpenTofu-only.
 
-The env root is yours and is never written by `aid infra gen`. `infra/envs/<env>/main.tf`
-(AWS) or `infra/envs/gcp-<env>/main.tf` (GCP) calls one module per platform the plan targets -
+`aid infra gen` scaffolds the OpenTofu env root once at `infra/envs/<env>/` (AWS) or
+`infra/envs/gcp-<env>/` (GCP), and it is yours from then on: later runs create a missing file
+but never overwrite your edits, and the env root is not recorded in the manifest. Delete a file
+to have the next `aid infra gen` restore its starting version. `main.tf` calls one module per
+platform the plan targets -
 `../../generated/modules/serverless`, `../../generated/modules/container`,
 `../../generated/modules/batch`, `../../generated/modules/edge`, or
 `../../generated/modules/cloudrun` on GCP - plus
 `../../generated/modules/cloudrunjob` when a deployment targets `batch` there - and
 `variables.tf` declares the inputs no spec can supply. An `edge`-only root declares none of
 `image_uris`, `secret_arns` or the network inputs: the function is a zip, and its configuration
-is the secret the module creates.
+is the secret the module creates. CDK and Helm have no OpenTofu env root to scaffold, so a CDK
+app remains the operator's own code.
 
 | Input | Why it cannot be derived |
 | --- | --- |

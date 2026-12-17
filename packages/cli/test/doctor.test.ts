@@ -299,8 +299,8 @@ describe('aid doctor', () => {
     expect(aid(made, ['gen']).code).toBe(0);
 
     // The scaffold derives the extras the declared gates need.
-    expect(made.read('pyproject.toml')).toContain('aid-runtime-python[otlp]');
-    expect(made.read('requirements.txt')).toContain('aid-runtime-python[otlp]');
+    expect(made.read('pyproject.toml')).toContain('aid-runtime-python[otlp,pgvector]');
+    expect(made.read('requirements.txt')).toContain('aid-runtime-python[otlp,pgvector]');
 
     made.write('app/main.py', 'app = object()\n');
     const warned = aid(made, ['doctor', '--json']);
@@ -379,7 +379,7 @@ describe('aid doctor', () => {
     made.write('requirements.txt', base);
     const pyproject = made
       .read('pyproject.toml')
-      .replace('aid-runtime-python[otlp]>=', 'aid-runtime-python>=');
+      .replace('aid-runtime-python[otlp,pgvector]>=', 'aid-runtime-python>=');
     expect(pyproject).not.toContain('aid-runtime-python[');
     made.write('pyproject.toml', pyproject);
 

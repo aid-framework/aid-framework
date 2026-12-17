@@ -1,0 +1,55 @@
+name: Stop AWS mock cloud
+description: Remove the run's containers, network, built images, Floci VPC networks and temporary workspace.
+
+inputs:
+  scenario:
+    description: Scenario name used in container, network and image names.
+    required: true
+  workdir:
+    description: Run workspace to remove.
+    required: true
+  image-tag:
+    description: Application image built for this run.
+    required: true
+  mock-tag:
+    description: Mock sidecar image built for this run.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Tear down the mock cloud
+      shell: bash
+      env:
+        SCENARIO: ${{ inputs.scenario }}
+        WORKDIR: ${{ inputs.workdir }}
+        IMAGE_TAG: ${{ inputs.image-tag }}
+        MOCK_TAG: ${{ inputs.mock-tag }}
+      run: |
+        set -euo pipefail
+        NETWORK="aid-e2e-${SCENARIO}"
+        for name in \
+          "aid-e2e-${SCENARIO}-mock" \
+          "aid-e2e-${SCENARIO}-postgres" \
+          "aid-e2e-${SCENARIO}-floci"; do
+          docker rm -f "${name}" >/dev/null 2>&1 || true
+        done
+        if docker network inspect "${NETWORK}" >/dev/null 2>&1; then
+          docker ps -aq --filter "network=${NETWORK}" | xargs -r docker rm -f >/dev/null 2>&1 || true
+          docker network rm "${NETWORK}" >/dev/null 2>&1 || true
+        fi
+        for image in "${IMAGE_TAG}" "${MOCK_TAG}"; do
+          docker image rm -f "${image}" >/dev/null 2>&1 || true
+        done
+        if [ -f "${WORKDIR}/baseline-networks.txt" ]; then
+          while read -r network; do
+            case "${network}" in
+              floci-aws-vpc-*)
+                if ! grep -qxF "${network}" "${WORKDIR}/baseline-networks.txt"; then
+                  docker network rm "${network}" >/dev/null 2>&1 || true
+                fi
+                ;;
+            esac
+          done < <(docker network ls --format '{{.Name}}')
+        fi
+        rm -rf "${WORKDIR}"

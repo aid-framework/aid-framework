@@ -396,6 +396,13 @@ describe('the checkpoint protection the spec declares', () => {
     agentState: SIGNED,
   };
 
+  it('installs the psycopg driver a postgres run store imports lazily', () => {
+    const files = fileMap(buildForSpecText(specText(signed)).plan.files);
+
+    expect(files.get('pyproject.toml')).toContain('"aid-runtime-python[pgvector]');
+    expect(files.get('requirements.txt')).toContain('aid-runtime-python[pgvector]');
+  });
+
   it('emits the key, the store and the lifetime the spec named', () => {
     const source = agentsSource(buildForSpecText(specText(signed))) ?? '';
 

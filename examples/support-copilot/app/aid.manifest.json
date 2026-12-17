@@ -54,7 +54,7 @@
       "generatorVersion": "0.1.225",
       "owner": "generated",
       "path": "app/generated/agents.py",
-      "sha256": "22feb373056a6a13541b56e8eebab2c558a50b36889d5592e52ea5544f8fdb84"
+      "sha256": "eedba017c5d3292d864efc2d1320f8fa20b5aeffe8e6614f200edcc3951235ae"
     },
     {
       "generator": "@aid-framework/generator-py-fastapi",

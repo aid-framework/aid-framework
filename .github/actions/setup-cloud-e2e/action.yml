@@ -1,0 +1,39 @@
+name: Set up cloud E2E
+description: Install pnpm, Node.js, OpenTofu and repository dependencies, then build the AID CLI.
+
+inputs:
+  opentofu-version:
+    description: OpenTofu version to install.
+    required: false
+    default: "1.13.2"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up pnpm
+      uses: pnpm/action-setup@v6
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v7
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+
+    - name: Install OpenTofu
+      shell: bash
+      env:
+        OPENTOFU_VERSION: ${{ inputs.opentofu-version }}
+      run: |
+        set -euo pipefail
+        url="https://github.com/opentofu/opentofu/releases/download/v${OPENTOFU_VERSION}/tofu_${OPENTOFU_VERSION}_linux_amd64.zip"
+        curl --retry 5 --retry-delay 3 --retry-all-errors -sSfL -o /tmp/tofu.zip "$url"
+        sudo unzip -q -o /tmp/tofu.zip -d /usr/local/bin tofu
+        tofu version
+
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Build
+      shell: bash
+      run: pnpm build
