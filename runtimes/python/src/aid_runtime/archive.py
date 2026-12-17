@@ -40,7 +40,18 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, Literal
-from urllib.parse import unquote, urlsplit
+
+from aid_runtime.archive_store import (
+    AdapterNotInstalledError,
+    ArchiveStore,
+    InvalidDestinationError,
+    NonRetryableStoreError,
+    atomic_write_bytes,
+    create_store,
+    fsync_file,
+    sha256_file,
+)
+from aid_runtime.archive_store import ChecksumMismatchError as _ChecksumMismatchError
 
 __all__ = [
     "ARCHIVE_KINDS",
@@ -76,12 +87,6 @@ DEFAULT_SEGMENT_MAX_BYTES: Final = 4 * 1024 * 1024
 DEFAULT_SEGMENT_MAX_AGE_SECONDS: Final = 300.0
 DEFAULT_QUEUE_MAX_TRACES: Final = 256
 DEFAULT_SPOOL_MAX_BYTES: Final = 64 * 1024 * 1024
-
-_ADAPTER_EXTRAS: Final[dict[str, str]] = {
-    "s3": "aid-runtime-python[archive-s3]",
-    "gcs": "aid-runtime-python[archive-gcs]",
-    "azure-blob": "aid-runtime-python[archive-azure]",
-}
 
 _ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
 _SAFE_COMPONENT = re.compile(r"[^A-Za-z0-9._-]+")
@@ -122,6 +127,7 @@ class ArchiveStatus:
     dropped_segments: int = 0
     last_error_class: str | None = None
     last_success_at: str | None = None
+    retry_attempts: int = 0
 
     def as_dict(self) -> dict[str, object]:
         """A JSON-safe view for a startup log or health endpoint."""
@@ -136,6 +142,7 @@ class ArchiveStatus:
             "dropped_segments": self.dropped_segments,
             "last_error_class": self.last_error_class,
             "last_success_at": self.last_success_at,
+            "retry_attempts": self.retry_attempts,
         }
 
 
@@ -219,71 +226,6 @@ def _sanitize_component(value: str, fallback: str) -> str:
     return cleaned
 
 
-def _resolve_filesystem_root(value: str) -> Path | None:
-    """Parse a filesystem destination, or return None when the value is not one."""
-    lowered = value.lower()
-    if lowered.startswith("file://"):
-        parsed = urlsplit(value)
-        if parsed.netloc not in {"", "localhost"}:
-            return None
-        path_text = unquote(parsed.path)
-        if os.name == "nt" and len(path_text) >= 3 and path_text[0] == "/" and path_text[2] == ":":
-            path_text = path_text[1:]
-        if not path_text:
-            return None
-        return Path(path_text)
-    if "://" in value or lowered.startswith("file:"):
-        return None
-    if not Path(value).is_absolute():
-        return None
-    return Path(value)
-
-
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def _fsync_file(path: Path) -> None:
-    # Append mode: Windows rejects fsync on a read-only descriptor (EBADF).
-    with path.open("ab") as handle:
-        os.fsync(handle.fileno())
-
-
-def _atomic_write_bytes(path: Path, data: bytes) -> None:
-    temp = path.with_name(f".{path.name}.tmp-{uuid.uuid4().hex}")
-    try:
-        with temp.open("wb") as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        temp.replace(path)
-    finally:
-        with contextlib.suppress(OSError):
-            temp.unlink()
-
-
-def _commit_no_clobber(temp: Path, final: Path) -> None:
-    """Move ``temp`` to ``final`` without overwriting an existing file.
-
-    Uses a hard link, which fails atomically if the destination exists. On filesystems
-    that do not support links, falls back to a checked rename.
-    """
-    try:
-        os.link(temp, final)
-        temp.unlink()
-        return
-    except FileExistsError:
-        raise
-    except OSError:
-        if final.exists():
-            raise FileExistsError(final) from None
-        temp.replace(final)
-
-
 def _date_component(value: str) -> tuple[str, str, str]:
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -302,7 +244,7 @@ class _ArchiveConfig:
     deployment: str
     kind: str
     uri_env: str
-    root: Path
+    store: ArchiveStore
     spool_dir: Path
     sample_rate: float
     content: str
@@ -314,10 +256,6 @@ class _ArchiveConfig:
 
 
 class _InvalidManifestError(ValueError):
-    pass
-
-
-class _ChecksumMismatchError(RuntimeError):
     pass
 
 
@@ -336,6 +274,7 @@ class _Writer:
             "dropped": 0,
             "last_error_class": None,
             "last_success_at": None,
+            "retry_attempts": 0,
         }
         self._queue: queue_module.Queue[list[dict[str, Any]] | None] = queue_module.Queue(
             maxsize=max(1, config.queue_max_traces)
@@ -432,6 +371,7 @@ class _Writer:
             dropped_segments=int(counters["dropped"]),
             last_error_class=counters["last_error_class"],
             last_success_at=counters["last_success_at"],
+            retry_attempts=int(counters["retry_attempts"]),
         )
 
     def shutdown(self, timeout_ms: int) -> ArchiveShutdownStatus:
@@ -717,8 +657,8 @@ class _Writer:
         spool = self._config.spool_dir
         final = spool / f"{segment_id}.jsonl.gz"
         temp.replace(final)
-        _fsync_file(final)
-        checksum = _sha256_file(final)
+        fsync_file(final)
+        checksum = sha256_file(final)
         ended_at = active["ended_at"] or _now_iso()
         manifest = {
             "schema": ARCHIVE_SCHEMA,
@@ -739,7 +679,7 @@ class _Writer:
         }
         manifest_path = spool / f"{segment_id}.manifest.json"
         data = json.dumps(manifest, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
-        _atomic_write_bytes(manifest_path, f"{data}\n".encode())
+        atomic_write_bytes(manifest_path, f"{data}\n".encode())
         with self._lock:
             self._counters["queued"] += 1
         self._enforce_spool_cap()
@@ -773,14 +713,41 @@ class _Writer:
         for manifest_path in self._spool_manifests():
             try:
                 self._upload_pair(manifest_path)
+            except NonRetryableStoreError as exc:
+                # Authentication or validation refusal: retrying the same request cannot
+                # succeed, so drop this sealed segment visibly instead of looping forever.
+                self._record_error(exc)
+                self._drop_spool_segment(manifest_path)
+                continue
             except Exception as exc:
                 self._record_error(exc)
+                with self._lock:
+                    self._counters["retry_attempts"] += 1
                 jitter = secrets.randbelow(int(_BASE_BACKOFF_SECONDS * 1000)) / 1000
                 self._retry_after = time.monotonic() + self._backoff + jitter
                 self._backoff = min(self._backoff * 2, _MAX_BACKOFF_SECONDS)
                 return
             self._backoff = _BASE_BACKOFF_SECONDS
             self._retry_after = 0.0
+
+    def _drop_spool_segment(self, manifest_path: Path) -> None:
+        spool = self._config.spool_dir
+        data: Path | None = None
+        try:
+            manifest = json.loads(manifest_path.read_bytes().decode("utf-8"))
+            segment = manifest.get("segment")
+            if isinstance(segment, str) and Path(segment).name == segment:
+                data = spool / segment
+        except Exception:
+            data = None
+        with contextlib.suppress(OSError):
+            manifest_path.unlink()
+        if data is not None:
+            with contextlib.suppress(OSError):
+                data.unlink()
+        with self._lock:
+            self._counters["dropped"] += 1
+            self._counters["queued"] = max(0, int(self._counters["queued"]) - 1)
 
     def _read_manifest(self, manifest_path: Path) -> tuple[dict[str, Any], bytes]:
         raw = manifest_path.read_bytes()
@@ -828,16 +795,13 @@ class _Writer:
         if not spool_segment.is_file():
             raise FileNotFoundError(segment_name)
         expected = str(manifest["sha256"])
-        if _sha256_file(spool_segment) != expected:
+        if sha256_file(spool_segment) != expected:
             raise _ChecksumMismatchError("spool segment does not match its manifest checksum")
         year, month, day = _date_component(str(manifest["ended_at"]))
         service = _sanitize_component(str(manifest["service"]), "service")
-        day_dir = self._config.root / service / year / month / day
-        day_dir.mkdir(parents=True, exist_ok=True)
-        dest_segment = day_dir / segment_name
-        dest_manifest = day_dir / f"{segment_base}.manifest.json"
-        self._commit_data(spool_segment, dest_segment, expected, day_dir, segment_name)
-        self._commit_manifest(raw_manifest, dest_manifest, day_dir, f"{segment_base}.manifest.json")
+        prefix = f"{service}/{year}/{month}/{day}"
+        self._config.store.commit_data(spool_segment, f"{prefix}/{segment_name}", expected)
+        self._config.store.commit_manifest(raw_manifest, f"{prefix}/{segment_base}.manifest.json")
         # Both objects are committed; only now remove the spool copy.
         with contextlib.suppress(OSError):
             manifest_path.unlink()
@@ -847,69 +811,6 @@ class _Writer:
             self._counters["uploaded"] += 1
             self._counters["queued"] = max(0, int(self._counters["queued"]) - 1)
             self._counters["last_success_at"] = _now_iso()
-
-    def _commit_data(
-        self,
-        spool_segment: Path,
-        dest: Path,
-        expected_sha: str,
-        day_dir: Path,
-        segment_name: str,
-    ) -> None:
-        if dest.exists():
-            if _sha256_file(dest) != expected_sha:
-                raise _ChecksumMismatchError("destination object exists with a different checksum")
-            return
-        temp = day_dir / f".{segment_name}.tmp-{uuid.uuid4().hex}"
-        try:
-            with spool_segment.open("rb") as source, temp.open("wb") as target:
-                for chunk in iter(lambda: source.read(1024 * 1024), b""):
-                    target.write(chunk)
-                target.flush()
-                os.fsync(target.fileno())
-            try:
-                _commit_no_clobber(temp, dest)
-            except FileExistsError:
-                if _sha256_file(dest) != expected_sha:
-                    raise _ChecksumMismatchError(
-                        "destination object appeared with a different checksum"
-                    ) from None
-        finally:
-            with contextlib.suppress(OSError):
-                temp.unlink()
-        _fsync_file(dest)
-
-    def _commit_manifest(
-        self,
-        raw_manifest: bytes,
-        dest: Path,
-        day_dir: Path,
-        name: str,
-    ) -> None:
-        if dest.exists():
-            try:
-                if dest.read_bytes() == raw_manifest:
-                    return
-            except OSError:
-                # Unreadable destination: fall through to the mismatch refusal below.
-                pass
-            raise _ChecksumMismatchError("destination manifest exists with different content")
-        temp = day_dir / f".{name}.tmp-{uuid.uuid4().hex}"
-        try:
-            with temp.open("wb") as handle:
-                handle.write(raw_manifest)
-                handle.flush()
-                os.fsync(handle.fileno())
-            try:
-                _commit_no_clobber(temp, dest)
-            except FileExistsError:
-                if dest.read_bytes() != raw_manifest:
-                    raise _ChecksumMismatchError(
-                        "destination manifest appeared with different content"
-                    ) from None
-        finally:
-            with contextlib.suppress(OSError):
-                temp.unlink()
 
 
 class _ArchiveState:
@@ -989,14 +890,14 @@ def configure_archive(
             kind=declared,
         )
     kind = declared
-    if managed:
+    if managed and kind not in {"s3", "gcs"}:
         return refuse(
             "managed-unsupported",
-            "managed archives are not supported by this runtime version; "
-            "supply the destination yourself and drop observability.archive.managed",
+            "managed archives are only supported for s3 and gcs; drop "
+            "observability.archive.managed and supply the destination yourself",
             kind=kind,
         )
-    if retention_days is not None:
+    if retention_days is not None and not managed:
         return refuse(
             "invalid-config",
             "archive retentionDays is only valid with managed: true",
@@ -1020,15 +921,6 @@ def configure_archive(
             "archive uriEnv is not an environment variable name",
             kind=kind,
         )
-    if kind != "filesystem":
-        extra = _ADAPTER_EXTRAS.get(kind, "the matching archive adapter")
-        return refuse(
-            "adapter-not-installed",
-            f"the {kind} archive adapter is not installed; install {extra} to honour "
-            "observability.archive",
-            kind=kind,
-        )
-
     destination_value = os.environ.get(uri_env, "").strip()
     if not destination_value:
         return refuse(
@@ -1036,11 +928,16 @@ def configure_archive(
             f"{uri_env} is unset, so archive segments have no destination and stay unwritten",
             kind=kind,
         )
-    root = _resolve_filesystem_root(destination_value)
-    if root is None:
+    try:
+        store = create_store(kind, destination_value, uri_env=uri_env)
+    except InvalidDestinationError as exc:
+        return refuse("uri-invalid", str(exc), kind=kind)
+    except AdapterNotInstalledError as exc:
+        return refuse("adapter-not-installed", str(exc), kind=kind)
+    except Exception as exc:
         return refuse(
-            "uri-invalid",
-            f"{uri_env} must hold an absolute path or file:// URI for a filesystem archive",
+            "adapter-not-installed",
+            f"the {kind} archive adapter could not be initialised ({type(exc).__name__})",
             kind=kind,
         )
 
@@ -1071,7 +968,7 @@ def configure_archive(
         deployment=deployment,
         kind=kind,
         uri_env=uri_env,
-        root=root,
+        store=store,
         spool_dir=resolved_spool,
         sample_rate=float(sample_rate),
         content=content,

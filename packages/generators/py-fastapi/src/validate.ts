@@ -84,7 +84,6 @@ export type PlanProblemCode =
   | 'batch-pipeline-without-emit'
   | 'unsupported-redact'
   | 'observability-archive-unsupported'
-  | 'observability-archive-managed-unsupported'
   | 'unsupported-retriever'
   | 'unsupported-step'
   | 'unsupported-streaming'
@@ -231,30 +230,32 @@ function runsAgent(ir: IR): boolean {
  * no binding can exist and the declaration is refused rather than emitted unkept.
  */
 export function checkObservability(ir: IR): PlanProblem[] {
+  // Every archive destination the runtime supports -- filesystem, S3, GCS and Azure Blob,
+  // bring-your-own or managed -- is wired by `emitObservability`, and the runtime adapter
+  // is selected from the declared kind at startup. Whether infrastructure can provision a
+  // managed bucket is the deployment plan's question, not the app generator's: a
+  // bring-your-own destination needs no provisioning, and a managed one that the chosen
+  // backend cannot emit is refused by `aid infra`.
   const problems: PlanProblem[] = [];
   const archive = ir.observability?.archive;
   if (archive !== undefined) {
-    if (archive.managed === true) {
-      problems.push(
-        problem(
-          'observability-archive-managed-unsupported',
-          'observability.archive.managed',
-          `the py-fastapi target cannot provision and grant a managed ${archive.kind} archive ` +
-            'bucket: managed archives need infrastructure this version does not emit. ' +
-            'Drop observability.archive.managed and supply the bucket or mounted directory ' +
-            'yourself, or use a bring-your-own destination the runtime already supports',
-        ),
-      );
-    }
-    if (archive.kind !== 'filesystem') {
+    // The archive writer is configured at startup and seals its active segment on a
+    // shutdown hook or inline request-end flush. A serverless function and a Lambda@Edge
+    // handler have neither in this target, so a declaration there would never become a
+    // visible segment; refuse it by name rather than shipping a silent no-op.
+    const unsupported = ir.deployments
+      .filter((deployment) => deployment.target === 'serverless' || deployment.target === 'edge')
+      .map((deployment) => `${deployment.id}=${deployment.target}`)
+      .sort(compareIds);
+    if (unsupported.length > 0) {
       problems.push(
         problem(
           'observability-archive-unsupported',
-          'observability.archive.kind',
-          `the py-fastapi target emits archive wiring for a filesystem destination only; ` +
-            `kind '${archive.kind}' needs an object-storage adapter the runtime does not ` +
-            'provide in this version. Use kind: filesystem with a mounted directory, or ' +
-            'generate with a target that supports this destination',
+          'observability.archive',
+          `the archive needs graceful shutdown or an inline request-end flush, which this ` +
+            `target does not provide for ${unsupported.join(', ')}; keep the archive work on ` +
+            'a container, kubernetes, batch or managed agent-runtime deployment, or remove ' +
+            'observability.archive',
         ),
       );
     }

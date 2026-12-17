@@ -86,7 +86,6 @@ export type PlanProblemCode =
   | 'streaming-unsupported'
   | 'unsupported-redact'
   | 'observability-archive-unsupported'
-  | 'observability-archive-managed-unsupported'
   | 'deployment-unsupported';
 
 export interface PlanProblem {
@@ -292,27 +291,24 @@ export function checkObservability(ir: IR): PlanProblem[] {
   const problems: PlanProblem[] = [];
   const archive = ir.observability?.archive;
   if (archive !== undefined) {
-    if (archive.managed === true) {
+    // The generated route handlers perform an inline bounded archive flush, which the
+    // Node runtime supports. An edge deployment runs outside that runtime (no Node fs,
+    // zlib or worker loop), so an archive declaration there would have no writer.
+    const edge = ir.deployments
+      .filter((deployment) => deployment.target === 'edge')
+      .map((deployment) => deployment.id)
+      .sort();
+    if (edge.length > 0) {
       problems.push(
         problem(
-          'observability-archive-managed-unsupported',
-          'observability.archive.managed',
-          `the ts-vercel target cannot provision and grant a managed ${archive.kind} archive ` +
-            'bucket, and it emits no archive wiring in this version. Drop ' +
-            'observability.archive.managed and the archive block, or generate with a target ' +
-            'that supports the destination',
+          'observability-archive-unsupported',
+          'observability.archive',
+          `the ts-vercel archive writer needs the Node runtime, which an edge deployment ` +
+            `(${edge.join(', ')}) does not provide; keep the archive work on a Node ` +
+            'deployment, or remove observability.archive',
         ),
       );
     }
-    problems.push(
-      problem(
-        'observability-archive-unsupported',
-        'observability.archive',
-        `the ts-vercel target emits no archive wiring in this version, so it cannot honour ` +
-          `an archive of kind '${archive.kind}'. Remove observability.archive, or generate ` +
-          'with a target that declares trace-archive',
-      ),
-    );
   }
   const redact = ir.observability?.redact ?? [];
   if (redact.length === 0 || ir.agents.length === 0 || ir.tools.length > 0) return problems;

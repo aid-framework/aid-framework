@@ -110,6 +110,7 @@ export function emitBatch(ir: IR): EmittedFile {
     throw new Error('emitBatch needs a batch deployment that names a pipeline');
   }
   const guarded = hasGuardrails(ir);
+  const archive = ir.observability?.archive !== undefined;
   const branches = pipelines.some((pipeline) => hasBranch([pipeline]));
   const ids = pipelines.map((pipeline) => pythonString(pipeline.id));
 
@@ -178,6 +179,7 @@ export function emitBatch(ir: IR): EmittedFile {
     `${INDENT}except json.JSONDecodeError as exc:`,
     `${INDENT}${INDENT}print(f"stdin is not JSON: {exc}", file=sys.stderr)`,
     `${INDENT}${INDENT}return EXIT_USAGE`,
+    ...(archive ? [`${INDENT}start_observability(${pythonString(ir.project.name)})`] : []),
     `${INDENT}try:`,
     `${INDENT}${INDENT}answer = asyncio.run(_RUNNERS[name](build_deps(), payload))`,
     `${INDENT}except ValidationError as exc:`,
@@ -187,6 +189,7 @@ export function emitBatch(ir: IR): EmittedFile {
     ...refused,
     `${INDENT}${INDENT}print(f"pipeline {name} failed: {exc}", file=sys.stderr)`,
     `${INDENT}${INDENT}return EXIT_FAILED`,
+    ...(archive ? [`${INDENT}finally:`, `${INDENT}${INDENT}shutdown_observability()`] : []),
     `${INDENT}print(answer)`,
     `${INDENT}return EXIT_OK`,
   ].join('\n');
@@ -222,6 +225,9 @@ export function emitBatch(ir: IR): EmittedFile {
           ...(branches ? [importFrom('.control', [ANONYMOUS_PRINCIPAL])] : []),
           importFrom('.deps', ['Deps', 'build_deps']),
           ...(guarded ? [importFrom('.guardrails', ['guardrail_block'])] : []),
+          ...(archive
+            ? [importFrom('.observability', ['shutdown_observability', 'start_observability'])]
+            : []),
           ...pipelines.map((pipeline) =>
             importFrom(`.pipelines.${moduleName(pipeline.id)}`, [factoryName(pipeline.id)]),
           ),

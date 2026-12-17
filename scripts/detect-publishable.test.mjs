@@ -2,7 +2,7 @@
  * Tests for the publish detector, which decides what the publish workflow may ship.
  *
  * Two properties matter. The first is that, run against the real repository, it publishes
- * exactly the eight artifacts `release.config.json` lists and nothing else -- so a manifest
+ * exactly the artifacts `release.config.json` lists and nothing else -- so a manifest
  * drifting in or out of publishability breaks this test, not a fixture. The second is that
  * it is not a stub that always finds everything: the fixture cases show each rule excluding
  * a manifest on its own, and the real repository is probed one version ahead of the stamped
@@ -26,7 +26,7 @@ import {
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 
 /**
- * The eight artifacts the release publishes. Spelled out rather than derived from
+ * The artifacts the release publishes. Spelled out rather than derived from
  * `release.config.json`, so dropping or adding a package has to be a conscious edit here
  * too. Already sorted; the detector's order comes from a directory walk.
  */
@@ -37,6 +37,9 @@ const RELEASE_ARTIFACTS = [
   'packages/generators/ts-vercel/package.json',
   'packages/ir/package.json',
   'packages/spec/package.json',
+  'packages/trace-provider-azure/package.json',
+  'packages/trace-provider-gcs/package.json',
+  'packages/trace-provider-s3/package.json',
   'runtimes/python/pyproject.toml',
   'runtimes/typescript/package.json',
 ];

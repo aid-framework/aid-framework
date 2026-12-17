@@ -85,6 +85,15 @@ locals {
     if name != ""
   }
 
+  # The managed archive destination is exported to every workload owned by this module.
+  # `var.archive` is null for a bring-your-own destination, where the operator supplies
+  # the variable through the service environment instead.
+  archive_env = {
+    for id, service in local.batch : id => var.archive == null ? {} : {
+      (var.archive.uri_env) = var.archive.destination
+    }
+  }
+
   # The Vertex adapter reads its project and location from the environment, and Cloud Run
   # sets neither. Both facts are already inputs here, so they are supplied rather than
   # left to fail on the first model call. A variable the spec declares itself wins:
@@ -178,6 +187,20 @@ resource "google_project_iam_member" "logging" {
   project = var.project_id
   role    = "roles/logging.logWriter"
   member  = "serviceAccount:${google_service_account.job[each.key].email}"
+}
+
+# `roles/storage.objectCreator` allows create only -- no read, list or delete -- and the
+# IAM condition narrows it to the archive prefix. Read access belongs to the operator/CLI.
+resource "google_storage_bucket_iam_member" "archive" {
+  for_each = var.archive == null ? {} : local.batch
+  bucket   = var.archive.bucket
+  role     = "roles/storage.objectCreator"
+  member   = "serviceAccount:${google_service_account.job[each.key].email}"
+
+  condition {
+    title      = "archive-prefix-write"
+    expression = "resource.name.startsWith(\"projects/_/buckets/${var.archive.bucket}/objects/${var.archive.prefix}/\")"
+  }
 }
 
 # Vertex AI authenticates with the service account, so a `google`-backed job needs no
@@ -291,6 +314,14 @@ resource "google_cloud_run_v2_job" "job" {
         # service env the spec declares.
         dynamic "env" {
           for_each = lookup(local.model_armor_env, each.key, {})
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+
+        dynamic "env" {
+          for_each = lookup(local.archive_env, each.key, {})
           content {
             name  = env.key
             value = env.value
@@ -430,6 +461,14 @@ resource "google_cloud_run_v2_job" "refresh" {
 
         dynamic "env" {
           for_each = lookup(local.model_armor_env, local.refresh_deployment[each.key], {})
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+
+        dynamic "env" {
+          for_each = lookup(local.archive_env, local.refresh_deployment[each.key], {})
           content {
             name  = env.key
             value = env.value

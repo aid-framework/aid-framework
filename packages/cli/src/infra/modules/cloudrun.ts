@@ -33,6 +33,7 @@
 import type { DeployPlan } from '@aid-framework/ir';
 
 import { INFRA_GENERATED_DIR } from '../paths.js';
+import { ARCHIVE_VARIABLES, archiveLocals, gcpArchiveGrant } from './archive.js';
 import { hcl, type ModuleFile, moduleFiles } from './hcl.js';
 import { MODEL_ARMOR_VARIABLES, modelArmorLocals } from './model-armor.js';
 import { VERTEX_KNOWLEDGE_BASE_VARIABLES, vertexKnowledgeBaseLocals } from './vertex-rag.js';
@@ -148,6 +149,7 @@ const VARIABLES_TF = hcl([
   '}',
   ...VERTEX_KNOWLEDGE_BASE_VARIABLES,
   ...MODEL_ARMOR_VARIABLES,
+  ...ARCHIVE_VARIABLES,
 ]);
 
 const MAIN_TF = hcl([
@@ -219,6 +221,7 @@ const MAIN_TF = hcl([
   '  }',
   ...vertexKnowledgeBaseLocals('app'),
   ...modelArmorLocals(),
+  ...archiveLocals('app'),
   '',
   '  # The Vertex adapter reads its project and location from the environment, and Cloud Run',
   '  # sets neither. Both facts are already inputs here, so they are supplied rather than',
@@ -254,6 +257,7 @@ const MAIN_TF = hcl([
   '  role    = "roles/aiplatform.user"',
   '  member  = "serviceAccount:@{google_service_account.service[each.key].email}"',
   '}',
+  ...gcpArchiveGrant('"serviceAccount:@{google_service_account.service[each.key].email}"', 'app'),
   '',
   'resource "google_cloud_run_v2_service" "service" {',
   '  for_each = local.app',
@@ -352,6 +356,14 @@ const MAIN_TF = hcl([
   '      # service env the spec declares.',
   '      dynamic "env" {',
   '        for_each = lookup(local.model_armor_env, each.key, {})',
+  '        content {',
+  '          name  = env.key',
+  '          value = env.value',
+  '        }',
+  '      }',
+  '',
+  '      dynamic "env" {',
+  '        for_each = lookup(local.archive_env, each.key, {})',
   '        content {',
   '          name  = env.key',
   '          value = env.value',

@@ -797,10 +797,38 @@ export const SHIPPED_FEATURES = [
     },
     title: 'A durable trace archive with checksums and manifests',
     detail:
-      'Spec 0.41 gives a document a second trace lane for evaluation: `observability.archive` names the destination variable (`uriEnv`), a deterministic `sampleRate`, and an explicit content policy (`content: none` records metadata only; `content: redacted` records bounded payloads anyway). `py-fastapi` emits `start_archive()` and `archive_export_status()`, and `start_observability()` starts it beside the OTLP exporters. The Python runtime buffers complete traces off the request path and commits gzip JSONL segments with a sidecar `aid.trace-archive.v1` manifest carrying the SHA-256, counts, time range, redaction set, sample rate and truncation flag; the data file is renamed before the manifest exists, so a crash before commit leaves no visible segment. Sampling is a SHA-256 of the trace id, so a trace is complete or absent and `aid cost` over an archive is a sample estimate rather than a full ledger. Payloads are bounded by `contentMaxChars` and truncation is marked with `aid.content.truncated`. The filesystem destination and local spool are implemented; object-storage adapters, managed buckets and the TypeScript archive writer are Phase 3.',
+      'Spec 0.41 gives a document a second trace lane for evaluation: `observability.archive` names the destination variable (`uriEnv`), a deterministic `sampleRate`, and an explicit content policy (`content: none` records metadata only; `content: redacted` records bounded payloads anyway). `py-fastapi` emits `start_archive()` and `archive_export_status()`, and `start_observability()` starts it beside the OTLP exporters; `ts-vercel` emits `startArchive()`, `archiveStatus()`, `startObservability()` and `flushArchive()` and flushes the archive inline after each generated route request, with `edge` deployments refused because the writer needs Node. Both runtimes buffer complete traces off the request path and commit gzip JSONL segments with a sidecar `aid.trace-archive.v1` manifest carrying the SHA-256, counts, time range, redaction set, sample rate and truncation flag; the data file is renamed before the manifest exists, so a crash before commit leaves no visible segment. Sampling is a SHA-256 of the trace id, so a trace is complete or absent and `aid cost` over an archive is a sample estimate rather than a full ledger. Payloads are bounded by `contentMaxChars` and truncation is marked with `aid.content.truncated`. The archive writer runs the same wire format on `filesystem`, `s3`, `gcs` and `azure-blob` through optional SDKs, with a bounded local spool, retry with backoff, checksum verification and status counters that never echo the destination or credentials.',
     declaredBy: 'observability.archive',
     href: './reference/spec.md#observability',
     since: '0.1.223',
+  },
+  {
+    id: 'trace-archive-storage',
+    maturity: 'runtime',
+    evidence: {
+      path: 'runtimes/python/src/aid_runtime/archive_store.py',
+      marker: 'class S3Store',
+    },
+    title: 'Object storage adapters for trace archives',
+    detail:
+      'The archive writer stores checksummed, manifest-backed segments in a local or mounted filesystem, or in S3, Google Cloud Storage or Azure Blob Storage through optional adapters. The base runtimes install no cloud SDK: Python extras are `archive-s3`, `archive-gcs` and `archive-azure`; TypeScript declares the matching SDKs as optional peer dependencies. In both runtimes the adapter is loaded lazily at startup, a missing package reports `adapter-not-installed` on the status instead of failing requests, and writes are idempotent and conditional (S3 `IfNoneMatch: *` with SHA-256 checksums, GCS `ifGenerationMatch: 0`, Azure `ifNoneMatch: *`), so a retried upload never overwrites a committed segment and a conflicting object fails with a safe error. Transient provider failures retry with bounded jittered exponential backoff; non-retryable failures drop the segment visibly in the status counters. Credentials come only from the official SDK identity chain, and errors never echo a destination URI, response body or header.',
+    declaredBy: 'observability.archive',
+    href: './reference/spec.md#observability',
+    since: '0.1.224',
+  },
+  {
+    id: 'trace-archive-managed',
+    maturity: 'emitted',
+    evidence: {
+      path: 'packages/cli/src/infra/modules/archive.ts',
+      marker: 'emitArchiveModule',
+    },
+    title: 'Managed trace archive buckets with write-only workload grants',
+    detail:
+      'With `observability.archive.managed: true`, `aid infra gen --iac tofu` emits a private, versioned, encrypted bucket in the same environment, separate from any audit sink: `aws_s3_bucket` with public access blocked and SSE for `kind: s3` on AWS, or `google_storage_bucket` with uniform access and public access prevention for `kind: gcs` on GCP, each with a lifecycle expiry when `retentionDays` is declared. The bucket name is the operator-supplied `archive_bucket_name` because object-store names are globally unique. Compute modules inject the managed destination into the declared `uriEnv` and grant the workload only prefix write (`s3:PutObject` on AWS; `roles/storage.objectCreator` on GCP with a prefix condition) — never read, list or delete. Managed archives for filesystem, Azure Blob, Kubernetes, CDK or Helm are refused at plan time.',
+    declaredBy: 'observability.archive.managed',
+    href: './reference/spec.md#observability',
+    since: '0.1.224',
   },
   {
     id: 'trace-pull',
@@ -808,7 +836,7 @@ export const SHIPPED_FEATURES = [
     evidence: { path: 'packages/cli/src/commands/trace-pull.ts', marker: 'tracePull' },
     title: 'Pull production archive segments locally',
     detail:
-      '`aid trace pull --from <path|file://> --to <dir>` lists archive manifests under a local or mounted prefix, selects segments overlapping an optional inclusive `--since`/`--until` window (newest first, bounded by `--limit`), verifies each compressed segment against its manifest SHA-256 and span-record schema, and writes a flat directory of `.jsonl.gz` files plus manifests with `aid trace`, `aid cost`, `aid report` and `aid trace export` working unchanged. Resume skips verified files; a mismatching destination file is refused without `--force`; `--decompress` also writes plain `.jsonl` companions without double-reading them. Pulling is read-only against the source and never reads an orphan data object. Corrupt segments fail with `cli/trace-pull-checksum` and partial results are counted; provider URIs such as S3/GCS/Azure answer `cli/trace-pull-adapter-missing` until the optional adapters ship, and credentials never travel on the command line.',
+      '`aid trace pull --from <path|file://|s3://|gs://|azure://> --to <dir>` lists archive manifests under a local, mounted or object-store prefix, selects segments overlapping an optional inclusive `--since`/`--until` window (newest first, bounded by `--limit`), verifies each compressed segment against its manifest SHA-256 and span-record schema, and writes a flat directory of `.jsonl.gz` files plus manifests with `aid trace`, `aid cost`, `aid report` and `aid trace export` working unchanged. Resume skips verified files; a mismatching destination file is refused without `--force`; `--decompress` also writes plain `.jsonl` companions without double-reading them. Pulling is read-only against the source, lists only manifests, and never reads an orphan data object. S3, GCS and Azure Blob sources load optional provider packages (`@aid-framework/trace-provider-s3`, `-gcs`, `-azure`), retry transient failures with bounded backoff, delegate authentication to the official SDK identity chains, and answer `cli/trace-pull-adapter-missing` when a provider package or its SDK is absent. Corrupt segments fail with `cli/trace-pull-checksum` and partial results are counted; credentials never travel on the command line, in a URI or in an error.',
     declaredBy: 'aid trace pull',
     href: './reference/cli.md#trace',
     since: '0.1.223',
@@ -1352,6 +1380,8 @@ export const CAPABILITY_FAMILIES = [
       'observability-export',
       'redact-recording',
       'trace-archive',
+      'trace-archive-storage',
+      'trace-archive-managed',
       'trace-pull',
       'generated-alarms',
       'fleet-report',

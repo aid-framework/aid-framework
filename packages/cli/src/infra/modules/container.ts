@@ -31,6 +31,7 @@
 import type { DeployPlan } from '@aid-framework/ir';
 
 import { INFRA_GENERATED_DIR } from '../paths.js';
+import { ARCHIVE_VARIABLES, archiveGrant, archiveLocals } from './archive.js';
 import { GUARDRAIL_VARIABLES, guardrailLocals, guardrailResources } from './guardrails.js';
 import { hcl, type ModuleFile, moduleFiles } from './hcl.js';
 import {
@@ -198,6 +199,7 @@ const VARIABLES_TF = hcl([
   '}',
   ...GUARDRAIL_VARIABLES,
   ...KNOWLEDGE_BASE_VARIABLES,
+  ...ARCHIVE_VARIABLES,
 ]);
 
 const MAIN_TF = hcl([
@@ -295,6 +297,7 @@ const MAIN_TF = hcl([
   '        BEDROCK_GUARDRAIL_VERSION = aws_bedrock_guardrail_version.managed[id].version',
   '      } : {},',
   '      local.knowledge_base_env[id],',
+  '      local.archive_env[id],',
   '    )',
   '  }',
   '',
@@ -309,6 +312,7 @@ const MAIN_TF = hcl([
   '  }',
   ...guardrailLocals('container'),
   ...knowledgeBaseLocals('container'),
+  ...archiveLocals('container'),
   '}',
   '',
   '# --------------------------------------------------------------------------- network',
@@ -613,6 +617,7 @@ const MAIN_TF = hcl([
   '}',
   ...guardrailResources('aws_iam_role.task[each.key].id'),
   ...knowledgeBaseGrant('aws_iam_role.task[each.key].id', 'container'),
+  ...archiveGrant('aws_iam_role.task[each.key].id', 'container'),
   '',
   'resource "aws_ecs_task_definition" "service" {',
   '  for_each = local.container',

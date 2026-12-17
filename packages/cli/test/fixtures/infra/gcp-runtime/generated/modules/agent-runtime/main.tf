@@ -47,6 +47,7 @@ locals {
         if variable.secret == false && variable.value != null
       },
       lookup(local.model_armor_env, id, {}),
+      lookup(local.archive_env, id, {}),
     )
   }
 
@@ -57,6 +58,15 @@ locals {
       MODEL_ARMOR_TEMPLATE = name
     }
     if name != ""
+  }
+
+  # The managed archive destination is exported to every workload owned by this module.
+  # `var.archive` is null for a bring-your-own destination, where the operator supplies
+  # the variable through the service environment instead.
+  archive_env = {
+    for id, service in local.managed : id => var.archive == null ? {} : {
+      (var.archive.uri_env) = var.archive.destination
+    }
   }
 
   # Only a secret the operator mapped to a secret id is resolvable; the module refuses
@@ -103,6 +113,20 @@ resource "google_project_iam_member" "logs" {
   project = var.project_id
   role    = "roles/logging.logWriter"
   member  = "serviceAccount:${google_service_account.runtime[each.key].email}"
+}
+
+# `roles/storage.objectCreator` allows create only -- no read, list or delete -- and the
+# IAM condition narrows it to the archive prefix. Read access belongs to the operator/CLI.
+resource "google_storage_bucket_iam_member" "archive" {
+  for_each = var.archive == null ? {} : local.managed
+  bucket   = var.archive.bucket
+  role     = "roles/storage.objectCreator"
+  member   = "serviceAccount:${google_service_account.runtime[each.key].email}"
+
+  condition {
+    title      = "archive-prefix-write"
+    expression = "resource.name.startsWith(\"projects/_/buckets/${var.archive.bucket}/objects/${var.archive.prefix}/\")"
+  }
 }
 
 # An image in Artifact Registry is readable by the platform agent only if granted;

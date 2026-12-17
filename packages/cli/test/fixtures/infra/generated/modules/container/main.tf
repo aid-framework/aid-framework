@@ -92,6 +92,7 @@ locals {
         BEDROCK_GUARDRAIL_VERSION = aws_bedrock_guardrail_version.managed[id].version
       } : {},
       local.knowledge_base_env[id],
+      local.archive_env[id],
     )
   }
 
@@ -123,6 +124,15 @@ locals {
       for base_id, base in var.knowledge_bases :
       base.env_name => base.id
       if base.id != "" && length(setintersection(toset(base.retrievers), toset(service.ingest))) > 0
+    }
+  }
+
+  # The managed archive destination is exported to every workload owned by this module.
+  # `var.archive` is null for a bring-your-own destination, where the operator supplies
+  # the variable through the service environment instead.
+  archive_env = {
+    for id, service in local.container : id => var.archive == null ? {} : {
+      (var.archive.uri_env) = var.archive.destination
     }
   }
 }
@@ -536,6 +546,24 @@ resource "aws_iam_role_policy" "knowledge_base" {
       Effect   = "Allow"
       Action   = ["bedrock:Retrieve"]
       Resource = local.knowledge_base_arns
+    }]
+  })
+}
+
+# Write-only on the archive prefix: the workload may create objects and may not read,
+# list, overwrite or delete them, so a compromised process cannot exfiltrate or erase
+# the evidence it is meant to leave behind. Read access belongs to the operator/CLI.
+resource "aws_iam_role_policy" "archive" {
+  for_each = var.archive == null ? {} : local.container
+  role     = aws_iam_role.task[each.key].id
+  name = "${substr(replace("${var.project.namespace}-${var.project.name}", "/[^A-Za-z0-9-_]/", "-"), 0, 40)}-archive-write"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["s3:PutObject"]
+      Resource = ["arn:aws:s3:::${var.archive.bucket}/${var.archive.prefix}/*"]
     }]
   })
 }

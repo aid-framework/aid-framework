@@ -36,6 +36,7 @@ import {
   type TracerProvider,
   trace,
 } from '@opentelemetry/api';
+import { archiveActive, shutdownArchive } from './archive.js';
 
 /** The variable an OTLP/HTTP collector address conventionally lives in. */
 export const DEFAULT_ENDPOINT_ENV = 'OTEL_EXPORTER_OTLP_ENDPOINT';
@@ -47,6 +48,8 @@ export const EXPORT_KINDS = ['otlp'] as const;
 export const SIGNAL_PATHS = ['/v1/traces', '/v1/metrics'] as const;
 
 export type Signal = 'traces' | 'metrics';
+
+export type ShutdownSignal = Signal | 'archive';
 
 export type ExportReason =
   | 'configured'
@@ -80,7 +83,7 @@ export function exportStatusToJson(status: ExportStatus): Record<string, unknown
 
 export interface ShutdownStatus {
   readonly flushed: boolean;
-  readonly signals: Signal[];
+  readonly signals: ShutdownSignal[];
   readonly detail: string;
 }
 
@@ -1043,18 +1046,25 @@ export async function flushObservability(timeoutMs = 5000): Promise<ShutdownStat
   };
 }
 
-/** Flush and shut down the providers this module installed. */
+/** Flush and shut down the providers this module installed, and the archive writer. */
 export async function shutdownObservability(timeoutMs = 5000): Promise<ShutdownStatus> {
   const owned = ownedProviders.splice(0);
-  if (owned.length === 0) {
+  const bounded = Math.max(0, Math.trunc(timeoutMs));
+  let archiveResult: Awaited<ReturnType<typeof shutdownArchive>> | undefined;
+  let archiveError: string | undefined;
+  try {
+    if (archiveActive()) archiveResult = await shutdownArchive(bounded);
+  } catch (error) {
+    archiveError = `archive flush: ${error instanceof Error ? error.name : 'Error'}`;
+  }
+  if (owned.length === 0 && archiveResult === undefined && archiveError === undefined) {
     return {
       flushed: true,
       signals: [],
       detail: 'no OTLP providers installed by aid_runtime; nothing to flush',
     };
   }
-  const bounded = Math.max(0, Math.trunc(timeoutMs));
-  const signals: Signal[] = [];
+  const signals: ShutdownSignal[] = [];
   const failures: string[] = [];
   for (const provider of owned) {
     if (!signals.includes(provider.signal)) signals.push(provider.signal);
@@ -1066,6 +1076,15 @@ export async function shutdownObservability(timeoutMs = 5000): Promise<ShutdownS
       );
     }
   }
+  if (archiveResult !== undefined) signals.push('archive');
+  if (archiveError !== undefined) failures.push(archiveError);
+  const baseDetail = `flushed and shut down ${owned.length} OTLP provider${owned.length === 1 ? '' : 's'} with timeout ${bounded}ms`;
+  const detail =
+    archiveResult === undefined
+      ? baseDetail
+      : owned.length > 0
+        ? `${baseDetail}; ${archiveResult.detail}`
+        : archiveResult.detail;
   if (failures.length > 0) {
     return {
       flushed: false,
@@ -1073,9 +1092,8 @@ export async function shutdownObservability(timeoutMs = 5000): Promise<ShutdownS
       detail: `some providers failed to flush: ${failures.join(', ')}`,
     };
   }
-  return {
-    flushed: true,
-    signals,
-    detail: `flushed and shut down ${owned.length} OTLP provider${owned.length === 1 ? '' : 's'} with timeout ${bounded}ms`,
-  };
+  if (archiveResult !== undefined && !archiveResult.flushed) {
+    return { flushed: false, signals, detail };
+  }
+  return { flushed: true, signals, detail };
 }

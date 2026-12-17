@@ -38,6 +38,14 @@ export type { PackageOptions } from './commands/package.js';
 export { packageEdge } from './commands/package.js';
 export type { TraceOptions } from './commands/trace.js';
 export { trace } from './commands/trace.js';
+export type {
+  RemoteProviderKind,
+  TraceArchiveSource,
+  TraceProviderModule,
+  TracePullOptions,
+  TracePullProviders,
+} from './commands/trace-pull.js';
+export { tracePull } from './commands/trace-pull.js';
 export type { ValidateOptions } from './commands/validate.js';
 export { validate } from './commands/validate.js';
 export type { CliContext, Spawn, SpawnOptions, SpawnResult } from './context.js';

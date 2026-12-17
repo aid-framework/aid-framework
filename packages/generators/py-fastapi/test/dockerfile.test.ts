@@ -23,9 +23,17 @@ import { describe, expect, it } from 'vitest';
 import { DOCKERFILE_PATH, emitDockerfile, hasImageDeployment } from '../src/emit/dockerfile.js';
 import { buildForSpecText, examplePlan, exampleSpecText, planFilesByOwner } from './helpers.js';
 
+/** The example with its archive block removed, for a target that cannot run the writer. */
+function withoutArchive(specText: string): string {
+  return specText.replace(
+    '  archive:\n    kind: filesystem\n    uriEnv: AID_TRACE_ARCHIVE_URI\n',
+    '',
+  );
+}
+
 /** The example, with its one deployment pointed somewhere other than a container. */
 function specWithTarget(target: string): string {
-  return exampleSpecText()
+  return withoutArchive(exampleSpecText())
     .replace('target: container', `target: ${target}`)
     .replace('streaming: true', 'streaming: false');
 }
@@ -75,7 +83,7 @@ function specWithBatchAndContainer(): string {
 
 /** The example plus a second, imageless deployment carrying a secret of its own. */
 function specWithSidecar(): string {
-  return `${exampleSpecText()}\n  worker:\n    target: serverless\n    secrets: [SIDECAR_ONLY]\n`;
+  return `${withoutArchive(exampleSpecText())}\n  worker:\n    target: serverless\n    secrets: [SIDECAR_ONLY]\n`;
 }
 
 function plannedPaths(specText: string): string[] {

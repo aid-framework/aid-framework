@@ -34,6 +34,7 @@
 import type { DeployPlan } from '@aid-framework/ir';
 
 import { INFRA_GENERATED_DIR } from '../paths.js';
+import { ARCHIVE_VARIABLES, archiveGrant, archiveLocals } from './archive.js';
 import { GUARDRAIL_VARIABLES, guardrailLocals, guardrailResources } from './guardrails.js';
 import { hcl, type ModuleFile, moduleFiles, targets } from './hcl.js';
 import {
@@ -157,6 +158,7 @@ const VARIABLES_TF = hcl([
   '}',
   ...GUARDRAIL_VARIABLES,
   ...KNOWLEDGE_BASE_VARIABLES,
+  ...ARCHIVE_VARIABLES,
 ]);
 
 const MAIN_TF = hcl([
@@ -224,6 +226,7 @@ const MAIN_TF = hcl([
   '        BEDROCK_GUARDRAIL_VERSION = aws_bedrock_guardrail_version.managed[id].version',
   '      } : {},',
   '      local.knowledge_base_env[id],',
+  '      local.archive_env[id],',
   '    )',
   '  }',
   '',
@@ -236,6 +239,7 @@ const MAIN_TF = hcl([
   '  }',
   ...guardrailLocals('serverless'),
   ...knowledgeBaseLocals('serverless'),
+  ...archiveLocals('serverless'),
   '}',
   '',
   'resource "aws_iam_role" "service" {',
@@ -312,6 +316,7 @@ const MAIN_TF = hcl([
   '}',
   ...guardrailResources('aws_iam_role.service[each.key].id'),
   ...knowledgeBaseGrant('aws_iam_role.service[each.key].id', 'serverless'),
+  ...archiveGrant('aws_iam_role.service[each.key].id', 'serverless'),
   '',
   'resource "aws_security_group" "restricted" {',
   '  count       = var.egress_declared_only ? 1 : 0',

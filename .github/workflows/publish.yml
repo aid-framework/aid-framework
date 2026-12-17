@@ -261,6 +261,9 @@ jobs:
             packages/generator-sdk
             packages/generators/ts-vercel
             packages/generators/py-fastapi
+            packages/trace-provider-s3
+            packages/trace-provider-gcs
+            packages/trace-provider-azure
             packages/cli
           )
 

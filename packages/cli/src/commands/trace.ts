@@ -216,7 +216,10 @@ function selectionRefusal(
   });
 }
 
-export function trace(context: CliContext, options: TraceOptions): CommandOutcome {
+export function trace(
+  context: CliContext,
+  options: TraceOptions,
+): CommandOutcome | Promise<CommandOutcome> {
   const command = 'trace';
 
   if (options.subcommand === 'export') {

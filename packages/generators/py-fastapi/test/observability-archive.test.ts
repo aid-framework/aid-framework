@@ -5,6 +5,7 @@
 import type { IR } from '@aid-framework/ir';
 import { describe, expect, it } from 'vitest';
 
+import { BATCH_PATH } from '../src/emit/batch.js';
 import { OBSERVABILITY_PATH } from '../src/emit/observability.js';
 import { checkPlan } from '../src/validate.js';
 import { buildForSpecText, exampleSpecText, lowerForSpecText } from './helpers.js';
@@ -96,24 +97,34 @@ describe('the generated archive wiring', () => {
   });
 });
 
-describe('archive refusals that belong to the target', () => {
-  it('refuses an object-storage archive kind', () => {
-    const ir = lowerForSpecText(
-      archiveSpec(
-        ['  trace: true', '  archive:', '    kind: s3', '    uriEnv: AID_TRACE_ARCHIVE_URI'].join(
-          '\n',
+describe('archive destinations and runtime extras', () => {
+  for (const [kind, extra] of [
+    ['s3', 'archive-s3'],
+    ['gcs', 'archive-gcs'],
+    ['azure-blob', 'archive-azure'],
+  ] as const) {
+    it(`accepts a ${kind} archive and asks for its runtime extra`, () => {
+      const { plan } = buildForSpecText(
+        archiveSpec(
+          [
+            '  trace: true',
+            '  archive:',
+            `    kind: ${kind}`,
+            '    uriEnv: AID_TRACE_ARCHIVE_URI',
+          ].join('\n'),
         ),
-      ),
-    );
-    const problems = checkPlan(ir);
-    expect(problems.map((entry) => entry.code)).toContain('observability-archive-unsupported');
-    expect(
-      problems.find((entry) => entry.code === 'observability-archive-unsupported')?.message,
-    ).toContain('filesystem destination only');
-  });
+      );
+      const files = new Map(plan.files.map((file) => [file.path, file.content]));
+      expect(files.get('pyproject.toml')).toContain(`"aid-runtime-python[${extra}]`);
+      expect(files.get('requirements.txt')).toContain(`aid-runtime-python[${extra}]`);
+      const source = files.get(OBSERVABILITY_PATH) ?? '';
+      expect(source).toContain(`declared="${kind}",`);
+      expect(source).toContain('managed=False,');
+    });
+  }
 
-  it('refuses a managed archive with both target problems when the kind is also unsupported', () => {
-    const ir = lowerForSpecText(
+  it('accepts a managed archive with retention and keeps the declared settings', () => {
+    const { plan } = buildForSpecText(
       archiveSpec(
         [
           '  trace: true',
@@ -125,24 +136,116 @@ describe('archive refusals that belong to the target', () => {
         ].join('\n'),
       ),
     );
-    const problems = checkPlan(ir);
-    const codes = problems.map((entry) => entry.code);
-    expect(codes).toContain('observability-archive-managed-unsupported');
-    expect(codes).toContain('observability-archive-unsupported');
+    const files = new Map(plan.files.map((file) => [file.path, file.content]));
+    expect(files.get('pyproject.toml')).toContain('"aid-runtime-python[archive-s3]');
+    const source = files.get(OBSERVABILITY_PATH) ?? '';
+    expect(source).toContain('managed=True,');
+    expect(source).toContain('retention_days=30,');
   });
 
-  it('refuses a managed filesystem archive even when built directly', () => {
+  it('keeps filesystem archives on the base runtime', () => {
+    const { plan } = buildForSpecText(exampleSpecText());
+    const files = new Map(plan.files.map((file) => [file.path, file.content]));
+    expect(files.get('pyproject.toml')).not.toContain('archive-');
+    expect(files.get('requirements.txt')).not.toContain('archive-');
+  });
+
+  it('refuses an archive on deployments without a shutdown or inline flush lifecycle', () => {
+    for (const target of ['serverless', 'edge'] as const) {
+      const ir: IR = lowerForSpecText(exampleSpecText());
+      ir.observability.archive = {
+        kind: 'filesystem',
+        uriEnv: 'AID_TRACE_ARCHIVE_URI',
+        sampleRate: 1,
+      };
+      if (ir.deployments[0] !== undefined) ir.deployments[0].target = target;
+      const problems = checkPlan(ir);
+      expect(problems.map((entry) => entry.code)).toContain('observability-archive-unsupported');
+      expect(
+        problems.find((entry) => entry.code === 'observability-archive-unsupported')?.message,
+      ).toContain(target);
+    }
+  });
+
+  it('starts and shuts down the archive inline for a batch deployment', () => {
+    const batchSpec = `specVersion: "0.41"
+project:
+  name: nightly
+  namespace: aid.test.nightly
+  targets: [py-fastapi]
+profile: standard
+observability:
+  trace: true
+  archive:
+    kind: filesystem
+    uriEnv: AID_TRACE_ARCHIVE_URI
+types:
+  Reply:
+    kind: struct
+    fields:
+      summary:
+        type: string
+        required: true
+models:
+  fast:
+    provider: fake
+    modelId: fake-deterministic-1
+    capabilities: [json-schema]
+prompts:
+  draft:
+    version: 1
+    model: fast
+    template: |
+      Summarise this ticket: {{ subject }}
+    variables:
+      subject:
+        type: string
+        required: true
+    output:
+      kind: structured
+      schema: Reply
+pipelines:
+  brief:
+    description: Summarise one ticket.
+    trigger:
+      manual: true
+    steps:
+      - generate:
+          prompt: draft
+          input:
+            subject: "{{ event.subject }}"
+          as: brief
+      - emit:
+          event: Reply
+deployments:
+  nightly:
+    target: batch
+    pipeline: brief
+    secrets: []
+`;
+    const { plan } = buildForSpecText(batchSpec);
+    const batch = plan.files.find((file) => file.path === BATCH_PATH)?.content ?? '';
+    expect(batch).toContain('start_observability("nightly")');
+    expect(batch).toContain('finally:');
+    expect(batch).toContain('shutdown_observability()');
+    expect(checkPlan(lowerForSpecText(batchSpec)).map((entry) => entry.code)).not.toContain(
+      'observability-archive-unsupported',
+    );
+  });
+
+  it('leaves infrastructure provisioning to the deployment plan for a managed archive', () => {
     const ir: IR = lowerForSpecText(exampleSpecText());
     ir.observability.archive = {
-      kind: 'filesystem',
+      kind: 's3',
       uriEnv: 'AID_TRACE_ARCHIVE_URI',
       sampleRate: 1,
       managed: true,
     };
-    const problems = checkPlan(ir);
-    expect(problems.map((entry) => entry.code)).toContain(
+    expect(checkPlan(ir).map((entry) => entry.code)).not.toContain(
       'observability-archive-managed-unsupported',
     );
-    expect(problems.map((entry) => entry.code)).not.toContain('observability-archive-unsupported');
+    expect(checkPlan(ir).map((entry) => entry.code)).not.toContain(
+      'observability-archive-unsupported',
+    );
   });
 });

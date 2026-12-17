@@ -350,6 +350,7 @@ export function emitDeps(ir: IR): EmittedFile {
 
 /** The variable named when a document declares no `endpointEnv`. */
 const FALLBACK_ENDPOINT_ENV = 'OTEL_EXPORTER_OTLP_ENDPOINT';
+const FALLBACK_ARCHIVE_URI_ENV = 'AID_TRACE_ARCHIVE_URI';
 
 export function emitObservability(ir: IR): EmittedFile {
   const declared = ir.models
@@ -373,8 +374,11 @@ export function emitObservability(ir: IR): EmittedFile {
   const metricsEndpointEnv = ir.observability.metricsEndpointEnv;
   const metricsHeadersEnv = ir.observability.metricsHeadersEnv;
   const signals = [...(ir.observability.signals ?? ['traces', 'metrics'])];
+  const archive = ir.observability.archive;
   // Spec 0.41 makes the declared content policy authoritative over AID_TRACE_CONTENT.
-  const contentPolicy: 'none' | 'redacted' | null = ir.observability.content ?? null;
+  // A document with an archive but no explicit content policy records metadata only.
+  const contentPolicy: 'none' | 'redacted' | null =
+    ir.observability.content ?? (archive === undefined ? null : 'none');
   const contentMaxChars =
     contentPolicy === 'redacted' ? (ir.observability.contentMaxChars ?? 4000) : undefined;
   const contentCall =
@@ -383,6 +387,11 @@ export function emitObservability(ir: IR): EmittedFile {
       : contentMaxChars === undefined
         ? `configureContentPolicy({ content: ${literal(contentPolicy)} });`
         : `configureContentPolicy({ content: ${literal(contentPolicy)}, maxChars: ${contentMaxChars} });`;
+  const archiveUriEnv = archive?.uriEnv ?? FALLBACK_ARCHIVE_URI_ENV;
+  const archiveSampleRate = archive?.sampleRate ?? 1;
+  const archiveContent = contentPolicy === 'redacted' ? 'redacted' : 'none';
+  const archiveRedaction = [...ir.observability.redact].sort();
+  const defaultDeployment = ir.deployments.length === 1 ? (ir.deployments[0]?.id ?? '') : '';
 
   const payload = {
     capabilities: {
@@ -403,6 +412,19 @@ export function emitObservability(ir: IR): EmittedFile {
       ...(metricsHeadersEnv === undefined ? {} : { metricsHeadersEnv }),
       content: contentPolicy,
       ...(contentMaxChars === undefined ? {} : { contentMaxChars }),
+      ...(archive === undefined
+        ? {}
+        : {
+            archive: {
+              kind: archive.kind,
+              uriEnv: archive.uriEnv,
+              sampleRate: archive.sampleRate,
+              ...(archive.managed === undefined ? {} : { managed: archive.managed }),
+              ...(archive.retentionDays === undefined
+                ? {}
+                : { retentionDays: archive.retentionDays }),
+            },
+          }),
       redact: [...ir.observability.redact],
       signals,
       trace: ir.observability.trace,
@@ -419,10 +441,14 @@ export function emitObservability(ir: IR): EmittedFile {
   };
 
   const importHeader = importStatement(RUNTIME, [
+    { name: 'ArchiveStatus', type: true },
+    { name: 'archiveExportStatus', type: false },
+    { name: 'configureArchive', type: false },
     { name: 'configureContentPolicy', type: false },
     { name: 'configureExport', type: false },
     { name: 'configureMetrics', type: false },
     { name: 'ExportStatus', type: true },
+    { name: 'flushArchive', type: false },
     { name: 'flushLocalTrace', type: false },
     { name: 'flushObservability', type: false },
     { name: 'shutdownObservability', type: false },
@@ -472,18 +498,56 @@ export function emitObservability(ir: IR): EmittedFile {
     '}',
   ].join('\n');
 
+  const archiveStartHelper = [
+    '/**',
+    ' * Apply the declared content policy and start the evaluation archive writer. Call it',
+    ' * once at startup; `startObservability` calls it for you. An undeclared archive, an',
+    ' * unset destination variable or an unwritable spool comes back as a status rather',
+    ' * than raising, and request handling is unaffected. The destination variable and any',
+    ' * credentials are never echoed in the status.',
+    ' */',
+    `export function startArchive(serviceName: string, deployment = ${literal(defaultDeployment)}): ArchiveStatus {`,
+    `  ${contentCall}`,
+    '  return configureArchive({',
+    '    serviceName,',
+    `    project: ${literal(ir.project.name)},`,
+    '    deployment,',
+    `    declared: ${archive === undefined ? 'null' : literal(archive.kind)},`,
+    `    uriEnv: ${literal(archiveUriEnv)},`,
+    `    sampleRate: ${literal(archiveSampleRate)},`,
+    `    content: ${literal(archiveContent)},`,
+    `    redaction: ${literal(archiveRedaction)},`,
+    `    managed: ${archive?.managed === true ? 'true' : 'false'},`,
+    `    retentionDays: ${archive?.retentionDays === undefined ? 'null' : String(archive.retentionDays)},`,
+    '  });',
+    '}',
+  ].join('\n');
+
+  const archiveStatusHelper = [
+    '/**',
+    ' * Report the archive configuration, reason and counters as a status safe to log or',
+    ' * expose on a health endpoint. It names the destination variable, never its value,',
+    ' * and never includes span payloads or credentials.',
+    ' */',
+    'export function archiveStatus(): ArchiveStatus {',
+    '  return archiveExportStatus();',
+    '}',
+  ].join('\n');
+
   const startHelper = [
     '/**',
-    ' * Install the exporters this document declared and report each signal status. Call',
-    ' * once at startup, before serving; call `shutdownObservability` on the shutdown',
-    ' * lifecycle so buffered spans and metrics are flushed instead of lost.',
+    ' * Install the exporters and archive writer this document declared and report each',
+    ' * signal status. Call once at startup, before serving; call `shutdownObservability`',
+    ' * on the shutdown lifecycle so buffered spans, metrics and archive segments are',
+    ' * flushed instead of lost.',
     ' */',
     'export function startObservability(serviceName: string): {',
     '  readonly traces: ExportStatus;',
     '  readonly metrics: ExportStatus;',
+    '  readonly archive: ArchiveStatus;',
     '} {',
-    `  ${contentCall}`,
     '  return {',
+    '    archive: startArchive(serviceName),',
     '    traces: tracingExportStatus(serviceName),',
     '    metrics: metricsExportStatus(serviceName),',
     '  };',
@@ -506,8 +570,9 @@ export function emitObservability(ir: IR): EmittedFile {
 
   const flushHelper = [
     '/**',
-    ' * Flush buffered OTLP spans/metrics and the local JSONL sink. Every generated route',
-    ' * awaits this after its server span ends. The timeout bounds each exporter flush, and',
+    ' * Flush buffered OTLP spans/metrics, the local JSONL sink and the archive spool. Every',
+    ' * generated route awaits this after its server span ends, which is the inline flush',
+    ' * contract serverless hosts rely on. The timeout bounds each exporter flush, and',
     ' * telemetry can never fail the request that produced it.',
     ' */',
     'export async function flushTelemetry(timeoutMs = 5000): Promise<void> {',
@@ -517,6 +582,11 @@ export function emitObservability(ir: IR): EmittedFile {
     '    // Telemetry must never fail the request that produced it.',
     '  }',
     '  await flushLocalTrace();',
+    '  try {',
+    '    await flushArchive(timeoutMs);',
+    '  } catch {',
+    '    // Archive failures are reported through archiveStatus(); the request still succeeds.',
+    '  }',
     '}',
   ].join('\n');
 
@@ -529,6 +599,8 @@ export function emitObservability(ir: IR): EmittedFile {
     state,
     tracingHelper,
     metricsHelper,
+    archiveStartHelper,
+    archiveStatusHelper,
     startHelper,
     routeStartHelper,
     flushHelper,
@@ -552,6 +624,7 @@ const TARGET_WIRED = [
   'rerank',
   'streaming',
   'tool-calling',
+  'trace-archive',
 ] as const;
 
 function wireable(capability: string): boolean {

@@ -11,6 +11,13 @@
 
 # pnpm blocks lifecycle scripts unless allowed here, and strictDepBuilds makes
 # `pnpm install` fail while any dependency has one outstanding.
+#
+# The trace provider companion packages declare their cloud SDKs as optional peer
+# dependencies. With auto-install-peers on, pnpm resolves and installs those peers into
+# the workspace install too, which would pull every cloud SDK into the base checkout even
+# though `@aid-framework/cli` ships none of them. Optional peers stay opt-in instead:
+# install the provider package's SDK only where it is used.
+autoInstallPeers: false
 allowBuilds:
   lefthook: true
   # VitePress bundles the site with esbuild, which fetches its platform binary

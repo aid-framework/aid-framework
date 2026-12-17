@@ -371,6 +371,28 @@ export interface DeployPlan {
    * the profile gate before any of this is derived.
    */
   audit?: DeployAudit;
+  /**
+   * The evaluation trace archive declared under `observability.archive`, from spec 0.41.
+   * Absent when the document declares none, so every plan written before the lane existed
+   * is byte-identical.
+   */
+  archive?: DeployArchive;
+}
+
+/**
+ * The evaluation archive destination the plan carries to infrastructure emitters.
+ *
+ * `uriEnv` is the *name* of the variable holding the destination, never its value. The
+ * managed flag is carried because only a managed archive has a bucket to create and a
+ * write-only grant to attach; a bring-your-own destination is supplied through the
+ * deployment's own environment and needs no provider resource.
+ */
+export interface DeployArchive {
+  kind: 'filesystem' | 's3' | 'gcs' | 'azure-blob';
+  uriEnv: string;
+  sampleRate: number;
+  managed: boolean;
+  retentionDays?: number;
 }
 
 export interface DeployAudit {
@@ -568,6 +590,19 @@ export function buildDeployPlan(ir: IR): DeployPlan {
       declared.retentionDays === undefined
         ? { sink: declared.sink }
         : { sink: declared.sink, retentionDays: declared.retentionDays };
+  }
+
+  // The archive is a project-level declaration like `audit`, not a per-deployment one:
+  // one bucket module and one write grant serve every workload in the environment.
+  const archive = ir.observability?.archive;
+  if (archive !== undefined) {
+    plan.archive = {
+      kind: archive.kind,
+      uriEnv: archive.uriEnv,
+      sampleRate: archive.sampleRate,
+      managed: archive.managed === true,
+      ...(archive.retentionDays === undefined ? {} : { retentionDays: archive.retentionDays }),
+    };
   }
 
   return plan;

@@ -62,12 +62,14 @@ selection of complete runs; a case whose captured prompt or answer was shortened
 the `truncated` tag so nobody mistakes a partial prompt for an eval case.
 
 Production traces do not have to be collected by hand. Spec `0.41` can declare an evaluation
-archive (`observability.archive`) that commits checksummed gzip segments to a durable mounted
-volume, and `aid trace pull --from <archive> --to artifacts/deployment` copies a bounded
-window locally with checksum verification and resume. Export reads that flat local directory
-with no cloud credentials, and sampling means `aid cost` over an archive is an estimate
-rather than a full ledger; the [trace archive walkthrough](../walkthroughs/trace-archive.md)
-covers the declaration, layout, flags and boundaries.
+archive (`observability.archive`) that commits checksummed gzip segments to a mounted volume or
+to S3, GCS or Azure Blob storage — optionally on a managed OpenTofu bucket with a write-only
+workload grant — and `aid trace pull --from <archive> --to artifacts/deployment` copies a
+bounded window locally with checksum verification and resume, from a mounted directory or
+through an optional cloud provider package. Export reads that flat local directory with no
+cloud credentials, and sampling means `aid cost` over an archive is an estimate rather than a
+full ledger; the [trace archive walkthrough](../walkthroughs/trace-archive.md) covers the
+declaration, destinations, layout, flags and boundaries.
 
 Every case is tagged `unreviewed`, because `expected` is what the run happened to output.
 That is a record of behaviour, not a judgement about a good answer, so an `exact` metric
