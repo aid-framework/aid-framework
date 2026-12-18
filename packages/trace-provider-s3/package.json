@@ -1,6 +1,6 @@
 {
   "name": "@aid-framework/trace-provider-s3",
-  "version": "0.1.230",
+  "version": "0.1.231",
   "description": "Optional S3 provider for `aid trace pull`: reads trace archive manifests and segments with the AWS SDK default credential chain.",
   "license": "Apache-2.0",
   "repository": {
