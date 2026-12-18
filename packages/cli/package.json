@@ -1,6 +1,6 @@
 {
   "name": "@aid-framework/cli",
-  "version": "0.1.230",
+  "version": "0.1.231",
   "description": "The `aid` command: scaffold a project, validate its spec, generate its code, and run its eval gate.",
   "license": "Apache-2.0",
   "repository": {
@@ -45,6 +45,6 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11"
+    "@types/node": "^26.6.12"
   }
 }
