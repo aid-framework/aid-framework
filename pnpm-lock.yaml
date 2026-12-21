@@ -172,8 +172,8 @@ importers:
   .:
     devDependencies:
       '@biomejs/biome':
-        specifier: ^2.6.10
-        version: 2.6.10
+        specifier: ^2.6.11
+        version: 2.6.11
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
@@ -348,17 +348,17 @@ importers:
         specifier: 1.5.4
         version: 1.5.4(@opentelemetry/api@1.10.0)
       '@langchain/langgraph':
-        specifier: 1.7.8
-        version: 1.7.8(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(zod@4.6.7)
+        specifier: 1.8.0
+        version: 1.8.0(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(zod@4.6.7)
       '@langchain/langgraph-checkpoint':
         specifier: 1.2.3
         version: 1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))
       '@langchain/langgraph-sdk':
-        specifier: 1.17.1
-        version: 1.17.1(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))
+        specifier: 1.18.1
+        version: 1.18.1(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))
       deepagents:
         specifier: 1.17.3
-        version: 1.17.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)))(@langchain/langgraph-sdk@1.17.1(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)))(@langchain/langgraph@1.7.8(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(zod@4.6.7))(langchain@1.6.11(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(@opentelemetry/api@1.10.0))(langsmith@0.14.6(@opentelemetry/api@1.10.0))
+        version: 1.17.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)))(@langchain/langgraph-sdk@1.18.1(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)))(@langchain/langgraph@1.8.0(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(zod@4.6.7))(langchain@1.6.11(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(@opentelemetry/api@1.10.0))(langsmith@0.14.6(@opentelemetry/api@1.10.0))
       langchain:
         specifier: 1.6.11
         version: 1.6.11(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(@opentelemetry/api@1.10.0)
@@ -492,71 +492,71 @@ packages:
     resolution: {integrity: sha512-6zABk/ECA/QYSCQ1NGiVwwbQerUCZ+TQbp64Q3AgmfNvurHH0j8TtXa1qbShXA6qqkpAj4V5W8pP6mLe1mcMqA==}
     engines: {node: '>=18'}
 
-  '@biomejs/biome@2.6.10':
-    resolution: {integrity: sha512-cpdkEmVimYKUOu9GtaDQs7HEPLknqyfBzlBONfkI05VGR7WkL0kTdQ9Fy/dl7S7Do8KDE3dxO7BJx4teWQRwoQ==}
+  '@biomejs/biome@2.6.11':
+    resolution: {integrity: sha512-wq+B0OXvf8+cCQZmkkxA86PGQnzoDnfi5H3fKGMxVSR01eM9ujMHddkTbxGjt1uiUey/H7R6+7NJo7Z6HMY3uA==}
     engines: {node: '>=14.21.3'}
     hasBin: true
 
-  '@biomejs/cli-android-arm64@2.6.10':
-    resolution: {integrity: sha512-VSeOiWI6nIKfqUnwTE9PIA5pzzVt/HGeYR+XR/sKZS2IK6Ow8XrHnYr21/G8gv49qKyJMIVGBg7LSQ+haYTLEQ==}
+  '@biomejs/cli-android-arm64@2.6.11':
+    resolution: {integrity: sha512-Mp37LwQa5Hsx3IllHPxMyLniQVJPeFHkQwdBcALlVdZwvuyCNEnHp/fo+Lr1rngQX61FAvnOPUilGdVvYiOWRg==}
     engines: {node: '>=14.21.3'}
     cpu: [arm64]
     os: [android]
 
-  '@biomejs/cli-android-x64@2.6.10':
-    resolution: {integrity: sha512-2fDzSCkXkD3QdLP3KXVrZd9ZYzCf3RF4c1fJ8enTdBqo8osd4pxEgBOVdema45OXUqd2ETI9xMCAj4/jdv05Pw==}
+  '@biomejs/cli-android-x64@2.6.11':
+    resolution: {integrity: sha512-pNHE2s9meCYIwWKnr0fHFk8ulX9VnViLSaU9xNORk/X9v1ix5EUm70OVok835gUpHQzsWpitRaq5+mul4J1Yew==}
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [android]
 
-  '@biomejs/cli-darwin-arm64@2.6.10':
-    resolution: {integrity: sha512-BHQz2DiXPM8V5B+Mj2cp9+Jva1iMXARf3now7eCy78gtKweKWThvoBxGwWnRRaGtChVasZiKbOwKKfsie8tlBA==}
+  '@biomejs/cli-darwin-arm64@2.6.11':
+    resolution: {integrity: sha512-KV5LzZDTg3ti8L8nWimjpZpPqBLAnJAH5bRJoBJV7NxIsXWqO1c9/eyI69xNwykuyquo1s/7I/6AY1FjY/BiuQ==}
     engines: {node: '>=14.21.3'}
     cpu: [arm64]
     os: [darwin]
 
-  '@biomejs/cli-darwin-x64@2.6.10':
-    resolution: {integrity: sha512-CbTvsWg1vO4d1Kqtik17RuRdkOkgcqfKvPfdfZa0LzSjexNNr4Jxlqu0T82htFhWwfApNKCmM3BzhJBThY+j5Q==}
+  '@biomejs/cli-darwin-x64@2.6.11':
+    resolution: {integrity: sha512-Q0WT/oGzn8DOHqdR+mVwkoiFUSHJRYdArczwmJI8Jlegb3wKXGUBUyhggCsIrAaTEGwCd58K5lKiuWJPicyHEw==}
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [darwin]
 
-  '@biomejs/cli-linux-arm64-musl@2.6.10':
-    resolution: {integrity: sha512-7FQYizRztwR3EKHB5KvT5EsFaql3QRjebOzI7yM896Kt5dVa+bYNqK8wEXWD/sSaQr0p9Acj60w10Dw47OSb/g==}
+  '@biomejs/cli-linux-arm64-musl@2.6.11':
+    resolution: {integrity: sha512-baKZkRaI7Rpg/5MD4lUtN9hHWA7Zyt76c87Tz8MdYzf4xCmfKMXMD6N0yeMUIbbP90CuRArveB9FhfUFJMV5Ag==}
     engines: {node: '>=14.21.3'}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@biomejs/cli-linux-arm64@2.6.10':
-    resolution: {integrity: sha512-mgdDObU9esnB4LHDTeHW5rNY97L0cnSBhgz3aVn3xN452kOUJ8aDfEDVdYxzrEL43ifkPFG8IYXvrJS93z9VlQ==}
+  '@biomejs/cli-linux-arm64@2.6.11':
+    resolution: {integrity: sha512-0h0khHq1AE5tKHYcDxAE215LAv81pb6ZIvvep6/lzt8oQQIW7VBJ0zdE+JtWUCvEQat+KlOewpdZ+zOgtGMojg==}
     engines: {node: '>=14.21.3'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@biomejs/cli-linux-x64-musl@2.6.10':
-    resolution: {integrity: sha512-stw0eamOkE2DJc3WwuC1KEBo9PGPmE6TJf/1ZHNXfR7JWYgspfRA9WimmFG1Nua2QWQP9+t2znkJfRFKamDLGw==}
+  '@biomejs/cli-linux-x64-musl@2.6.11':
+    resolution: {integrity: sha512-bSmJtJWHhdKKpw8sxhPZgHLOeLlcAtC6uXsfUQ+8qLxHwE3zTHYBG766JAvMMkc+MxEa6I5wt9tT2oCWmHUbtA==}
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@biomejs/cli-linux-x64@2.6.10':
-    resolution: {integrity: sha512-GcVJ9SJjWBMQUgwn+VQwEzN5mlKk/XQRlK+Bunu25FohZOtr9wtygIKQSS+9ChWoauUbN/4Y/nFTltng5XghRA==}
+  '@biomejs/cli-linux-x64@2.6.11':
+    resolution: {integrity: sha512-iibg22h3K7L8/QyoKbw+aVR3t4Is/k/n0Ak2Bu+kxqlVhKvhrk10DZkvyAP6xxN7XJXtJi0fG2KPgG8bmsVwmw==}
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@biomejs/cli-win32-arm64@2.6.10':
-    resolution: {integrity: sha512-Fmv2JxQbQRmx7qSMFZslzzcQVbQq4wo6wfXmql0w8AP6oa5EFPDDuh131kiGMjdmeXyxpc5l1JGhWT+tEOqgsQ==}
+  '@biomejs/cli-win32-arm64@2.6.11':
+    resolution: {integrity: sha512-Ihg71B52msrK8ioEQFGtnlRl5h0UFqaJCyJ/sbfzm2WgKVyg9oLQjHvDkKIhy+2okRWhwpWxwi485PbhO5wh0g==}
     engines: {node: '>=14.21.3'}
     cpu: [arm64]
     os: [win32]
 
-  '@biomejs/cli-win32-x64@2.6.10':
-    resolution: {integrity: sha512-JxmB7xWbMJxYhuEh/3E3GuVyp0aU1Yzw2RZDF6IstobKAlpXvh3FjBx1F6g66sETvqPuBzE6l2CNGWdptIILPA==}
+  '@biomejs/cli-win32-x64@2.6.11':
+    resolution: {integrity: sha512-437Nx3EftvyX0c6HwOPmtehmgjLR5sROsNEilp7sb+6rUmYPTjItsC6AG+Cuhp/xbgi0deMQ9+lyo1CKvxwHJQ==}
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [win32]
@@ -790,8 +790,8 @@ packages:
     peerDependencies:
       '@langchain/core': ^1.1.48
 
-  '@langchain/langgraph-sdk@1.17.1':
-    resolution: {integrity: sha512-wHOBZ84jMKhi54p89EdG2QjwF5LAL4SPlZGlTy6d0YWCQjxYIuM7kTqNrcGUmRV/Wv7aLWItSacIx9h2/bQj0Q==}
+  '@langchain/langgraph-sdk@1.18.1':
+    resolution: {integrity: sha512-FSqgiaXW3/2DfkDaYUTfLDS97/r7Buz5OWNNlwJE8tooZDwwYlQEDqWm7ZQfhK2YNord9W6qhhwM+UEb1C29hg==}
     peerDependencies:
       '@langchain/core': ^1.3.2
       react: ^18 || ^19
@@ -802,8 +802,8 @@ packages:
       react-dom:
         optional: true
 
-  '@langchain/langgraph@1.7.8':
-    resolution: {integrity: sha512-3g1kjQ7v9hBfMew6CqZZccPM8KpR7U8zvn+3RwZEjmgP2XajdsELGFh1bXoLDZwzc0+zPaiqxF6251SvSfAh6A==}
+  '@langchain/langgraph@1.8.0':
+    resolution: {integrity: sha512-xjlh+5lmyRktlWQTSEKuaHjoJf8m0TEA+gG9XhjWmAq8X3J8lUQJs1Iy+sbo9t7bFR6gNyfjANIFZh6cNgaw+g==}
     engines: {node: '>=18'}
     peerDependencies:
       '@langchain/core': ^1.3.4
@@ -2901,47 +2901,47 @@ snapshots:
 
   '@bcoe/v8-coverage@1.0.2': {}
 
-  '@biomejs/biome@2.6.10':
+  '@biomejs/biome@2.6.11':
     optionalDependencies:
-      '@biomejs/cli-android-arm64': 2.6.10
-      '@biomejs/cli-android-x64': 2.6.10
-      '@biomejs/cli-darwin-arm64': 2.6.10
-      '@biomejs/cli-darwin-x64': 2.6.10
-      '@biomejs/cli-linux-arm64': 2.6.10
-      '@biomejs/cli-linux-arm64-musl': 2.6.10
-      '@biomejs/cli-linux-x64': 2.6.10
-      '@biomejs/cli-linux-x64-musl': 2.6.10
-      '@biomejs/cli-win32-arm64': 2.6.10
-      '@biomejs/cli-win32-x64': 2.6.10
+      '@biomejs/cli-android-arm64': 2.6.11
+      '@biomejs/cli-android-x64': 2.6.11
+      '@biomejs/cli-darwin-arm64': 2.6.11
+      '@biomejs/cli-darwin-x64': 2.6.11
+      '@biomejs/cli-linux-arm64': 2.6.11
+      '@biomejs/cli-linux-arm64-musl': 2.6.11
+      '@biomejs/cli-linux-x64': 2.6.11
+      '@biomejs/cli-linux-x64-musl': 2.6.11
+      '@biomejs/cli-win32-arm64': 2.6.11
+      '@biomejs/cli-win32-x64': 2.6.11
 
-  '@biomejs/cli-android-arm64@2.6.10':
+  '@biomejs/cli-android-arm64@2.6.11':
     optional: true
 
-  '@biomejs/cli-android-x64@2.6.10':
+  '@biomejs/cli-android-x64@2.6.11':
     optional: true
 
-  '@biomejs/cli-darwin-arm64@2.6.10':
+  '@biomejs/cli-darwin-arm64@2.6.11':
     optional: true
 
-  '@biomejs/cli-darwin-x64@2.6.10':
+  '@biomejs/cli-darwin-x64@2.6.11':
     optional: true
 
-  '@biomejs/cli-linux-arm64-musl@2.6.10':
+  '@biomejs/cli-linux-arm64-musl@2.6.11':
     optional: true
 
-  '@biomejs/cli-linux-arm64@2.6.10':
+  '@biomejs/cli-linux-arm64@2.6.11':
     optional: true
 
-  '@biomejs/cli-linux-x64-musl@2.6.10':
+  '@biomejs/cli-linux-x64-musl@2.6.11':
     optional: true
 
-  '@biomejs/cli-linux-x64@2.6.10':
+  '@biomejs/cli-linux-x64@2.6.11':
     optional: true
 
-  '@biomejs/cli-win32-arm64@2.6.10':
+  '@biomejs/cli-win32-arm64@2.6.11':
     optional: true
 
-  '@biomejs/cli-win32-x64@2.6.10':
+  '@biomejs/cli-win32-x64@2.6.11':
     optional: true
 
   '@braintree/sanitize-url@7.1.2': {}
@@ -3108,7 +3108,7 @@ snapshots:
     dependencies:
       '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)
 
-  '@langchain/langgraph-sdk@1.17.1(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))':
+  '@langchain/langgraph-sdk@1.18.1(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))':
     dependencies:
       '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)
       '@langchain/protocol': 0.0.21
@@ -3116,11 +3116,11 @@ snapshots:
       p-queue: 9.3.5
       p-retry: 7.1.1
 
-  '@langchain/langgraph@1.7.8(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(zod@4.6.7)':
+  '@langchain/langgraph@1.8.0(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(zod@4.6.7)':
     dependencies:
       '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)
       '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))
-      '@langchain/langgraph-sdk': 1.17.1(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))
+      '@langchain/langgraph-sdk': 1.18.1(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))
       '@langchain/protocol': 0.0.21
       '@standard-schema/spec': 1.1.0
       zod: 4.6.7
@@ -3977,12 +3977,12 @@ snapshots:
     dependencies:
       character-entities: 2.0.2
 
-  deepagents@1.17.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)))(@langchain/langgraph-sdk@1.17.1(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)))(@langchain/langgraph@1.7.8(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(zod@4.6.7))(langchain@1.6.11(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(@opentelemetry/api@1.10.0))(langsmith@0.14.6(@opentelemetry/api@1.10.0)):
+  deepagents@1.17.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)))(@langchain/langgraph-sdk@1.18.1(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)))(@langchain/langgraph@1.8.0(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(zod@4.6.7))(langchain@1.6.11(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(@opentelemetry/api@1.10.0))(langsmith@0.14.6(@opentelemetry/api@1.10.0)):
     dependencies:
       '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)
-      '@langchain/langgraph': 1.7.8(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(zod@4.6.7)
+      '@langchain/langgraph': 1.8.0(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(zod@4.6.7)
       '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))
-      '@langchain/langgraph-sdk': 1.17.1(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))
+      '@langchain/langgraph-sdk': 1.18.1(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))
       fast-glob: 3.3.3
       langchain: 1.6.11(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(@opentelemetry/api@1.10.0)
       langsmith: 0.14.6(@opentelemetry/api@1.10.0)
@@ -4210,7 +4210,7 @@ snapshots:
   langchain@1.6.11(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(@opentelemetry/api@1.10.0):
     dependencies:
       '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)
-      '@langchain/langgraph': 1.7.8(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(zod@4.6.7)
+      '@langchain/langgraph': 1.8.0(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))(zod@4.6.7)
       '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0))
       langsmith: 0.14.6(@opentelemetry/api@1.10.0)
       zod: 4.6.7
