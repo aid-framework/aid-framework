@@ -19,12 +19,7 @@ export type FinishReason = 'stop' | 'length' | 'tool-calls' | 'content-filter' |
 
 /** What a model or adapter can do. */
 export type Capability =
-  | 'tool-calling'
-  | 'structured-output'
-  | 'streaming'
-  | 'long-context'
-  | 'embeddings'
-  | 'rerank';
+  'tool-calling' | 'structured-output' | 'streaming' | 'long-context' | 'embeddings' | 'rerank';
 
 /** One prompt message. */
 export class Message {
