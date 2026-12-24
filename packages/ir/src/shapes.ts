@@ -773,8 +773,7 @@ export interface KnowledgeBaseShape {
  * and `AUTHENTICATE_ONLY` authorizes nothing on its own.
  */
 export type GatewayAuthorizerShape =
-  | { kind: 'awsIam' }
-  | { kind: 'jwt'; discoveryUrl: string; audience: string[] };
+  { kind: 'awsIam' } | { kind: 'jwt'; discoveryUrl: string; audience: string[] };
 
 /**
  * What a target points at. Both variants are payloads of the resource's single `Mcp`

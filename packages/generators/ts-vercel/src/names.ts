@@ -16,12 +16,7 @@ import type { ModelCapability, PrimitiveType } from '@aid-framework/ir';
  * add a dependency edge to the emitted-code package for no behavioural gain.
  */
 export type Capability =
-  | 'tool-calling'
-  | 'structured-output'
-  | 'streaming'
-  | 'long-context'
-  | 'embeddings'
-  | 'rerank';
+  'tool-calling' | 'structured-output' | 'streaming' | 'long-context' | 'embeddings' | 'rerank';
 
 /** TypeScript keywords, plus the ones a module name must not collide with. */
 const RESERVED = new Set([

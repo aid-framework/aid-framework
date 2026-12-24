@@ -48,8 +48,7 @@ export interface EjectOptions {
 }
 
 type ManagedTree =
-  | { readonly kind: 'target'; readonly target: Target }
-  | { readonly kind: 'infra' };
+  { readonly kind: 'target'; readonly target: Target } | { readonly kind: 'infra' };
 
 function stripTrailingSlash(value: string): string {
   let end = value.length;
