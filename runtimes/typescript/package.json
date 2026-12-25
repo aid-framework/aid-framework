@@ -39,13 +39,13 @@
     "zod": "^4.3.6"
   },
   "peerDependencies": {
-    "@langchain/core": "1.5.5",
+    "@langchain/core": "1.5.6",
     "@langchain/langgraph": "1.8.1",
     "@langchain/langgraph-checkpoint": "1.2.3",
     "@langchain/langgraph-sdk": "1.18.3",
     "deepagents": "1.17.3",
     "langchain": "1.6.12",
-    "langsmith": "0.15.0",
+    "langsmith": "0.16.1",
     "@aws-sdk/client-s3": ">=3.500.0 <4",
     "@google-cloud/storage": ">=7.0.0 <8",
     "@azure/identity": ">=4.0.0 <5",
@@ -87,12 +87,12 @@
     }
   },
   "devDependencies": {
-    "@langchain/core": "1.5.5",
+    "@langchain/core": "1.5.6",
     "@langchain/langgraph": "1.8.1",
     "@langchain/langgraph-checkpoint": "1.2.3",
     "@langchain/langgraph-sdk": "1.18.3",
     "deepagents": "1.17.3",
     "langchain": "1.6.12",
-    "langsmith": "0.15.0"
+    "langsmith": "0.16.1"
   }
 }
