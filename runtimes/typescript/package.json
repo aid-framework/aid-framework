@@ -1,6 +1,6 @@
 {
   "name": "@aid-framework/runtime",
-  "version": "0.1.233",
+  "version": "0.1.234",
   "description": "AID runtime for TypeScript: pinned-model gateway, prompt registry, tool dispatch, pipelines, structured output, eval gates and retrieval.",
   "license": "Apache-2.0",
   "repository": {
@@ -44,7 +44,7 @@
     "@langchain/langgraph-checkpoint": "1.2.3",
     "@langchain/langgraph-sdk": "1.18.3",
     "deepagents": "1.17.3",
-    "langchain": "1.6.12",
+    "langchain": "1.6.13",
     "langsmith": "0.16.1",
     "@aws-sdk/client-s3": ">=3.500.0 <4",
     "@google-cloud/storage": ">=7.0.0 <8",
@@ -92,7 +92,7 @@
     "@langchain/langgraph-checkpoint": "1.2.3",
     "@langchain/langgraph-sdk": "1.18.3",
     "deepagents": "1.17.3",
-    "langchain": "1.6.12",
+    "langchain": "1.6.13",
     "langsmith": "0.16.1"
   }
 }
