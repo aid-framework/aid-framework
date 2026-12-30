@@ -197,6 +197,72 @@ function sourceOf(wrapper: Element): string | undefined {
   return (code.textContent ?? '').replace(/\n$/, '');
 }
 
+/**
+ * The nearest heading that precedes a diagram block, if the page has one.
+ *
+ * Mermaid 13 writes `role="img"` on every SVG root, so each diagram is an image to
+ * assistive technology and needs an accessible name. Mermaid itself supplies one only when
+ * the diagram source declares `accTitle`; otherwise the heading above the fence is the
+ * text the reader uses to place the diagram in context.
+ */
+function nearestHeading(wrapper: Element): string | undefined {
+  const headingText = (node: Element): string =>
+    (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+  for (let node: Element | null = wrapper; node !== null; node = node.parentElement) {
+    for (
+      let sibling = node.previousElementSibling;
+      sibling !== null;
+      sibling = sibling.previousElementSibling
+    ) {
+      const headings = sibling.matches('h1, h2, h3, h4, h5, h6')
+        ? [sibling]
+        : [...sibling.querySelectorAll('h1, h2, h3, h4, h5, h6')];
+      for (let index = headings.length - 1; index >= 0; index -= 1) {
+        const text = headingText(headings[index]);
+        if (text !== '') return text;
+      }
+    }
+  }
+
+  const title = document.querySelector('h1');
+  const text = title === null ? '' : headingText(title);
+  return text === '' ? undefined : text;
+}
+
+/**
+ * Whether an SVG already has a non-empty accessible name.
+ *
+ * A name can come from `aria-label`, a direct `<title>` child, or `aria-labelledby`
+ * pointing at text inside the SVG (Mermaid 13 writes the last of these for `accTitle`).
+ */
+function hasAccessibleName(svg: SVGSVGElement): boolean {
+  if ((svg.getAttribute('aria-label') ?? '').trim() !== '') return true;
+  if ((svg.querySelector(':scope > title')?.textContent ?? '').trim() !== '') return true;
+
+  const references = (svg.getAttribute('aria-labelledby') ?? '')
+    .split(/\s+/)
+    .filter((id) => id !== '');
+  if (references.length === 0) return false;
+
+  const byId = new Map<string, Element>();
+  for (const node of svg.querySelectorAll('[id]')) {
+    const id = node.getAttribute('id');
+    if (id !== null) byId.set(id, node);
+  }
+  return references.some((id) => (byId.get(id)?.textContent ?? '').trim() !== '');
+}
+
+/**
+ * Names a diagram whose source did not, so the `role="img"` root is not an unlabelled
+ * image. An author's `accTitle` is kept as Mermaid wrote it.
+ */
+function ensureAccessibleName(svg: SVGSVGElement, wrapper: Element): void {
+  if (hasAccessibleName(svg)) return;
+  const heading = nearestHeading(wrapper);
+  svg.setAttribute('aria-label', heading === undefined ? 'Mermaid diagram' : `${heading} diagram`);
+}
+
 export interface MermaidInstaller {
   /** Re-scan the document after a route change. */
   refresh: () => void;
@@ -623,6 +689,7 @@ export function installMermaid(): MermaidInstaller {
           throw new Error('Mermaid did not return an SVG element');
         }
         const renderedSvg = document.importNode(rendered, true) as SVGSVGElement;
+        ensureAccessibleName(renderedSvg, wrapper);
         const state = ensureState(wrapper);
         const size = svgSize(renderedSvg);
         state.width = size.width;
