@@ -16,7 +16,7 @@
  * apt, so the check cannot fail on a browser install. Unset, Playwright's bundled Chromium
  * is used and `pnpm exec playwright install chromium` has to have run.
  */
-import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1164,6 +1164,27 @@ async function diagramFixtureChecks(origin, context) {
 }
 
 /**
+ * Matches the lazy chunk that loads Mermaid.
+ *
+ * Rollup names a chunk after its entry module, and Mermaid's entry stopped being
+ * `mermaid.*.js` in v13: its `dist/index.js` now lands in an `index-*.js` chunk named like
+ * VitePress's own. Identify the chunk by the public API it carries, not by its name.
+ *
+ * @returns {RegExp}
+ */
+function mermaidChunkPattern() {
+  const chunksDir = join(distRoot, 'assets', 'chunks');
+  const entry = readdirSync(chunksDir).find((name) => {
+    if (!name.endsWith('.js')) return false;
+    return readFileSync(join(chunksDir, name), 'utf8').includes('getRegisteredDiagramsMetadata');
+  });
+  if (entry === undefined) {
+    throw new Error('the built site has no chunk that loads Mermaid');
+  }
+  return new RegExp(`/assets/chunks/${entry.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+}
+
+/**
  * Verifies the Mermaid source never flashes while the lazy chunk loads, and that a failed
  * chunk load reveals the source fallback with its notice.
  *
@@ -1171,7 +1192,7 @@ async function diagramFixtureChecks(origin, context) {
  * @param {import('playwright').BrowserContext} context
  */
 async function diagramLoadingChecks(origin, context) {
-  const mermaidChunk = /\/assets\/chunks\/mermaid[^/]*\.js$/;
+  const mermaidChunk = mermaidChunkPattern();
   const slowPage = await context.newPage();
   let releaseChunk = () => {};
   const chunkGate = new Promise((resolve) => {
